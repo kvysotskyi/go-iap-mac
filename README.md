@@ -249,8 +249,9 @@ The built application will be in `build/bin/`.
 
 ```
 go-iap/
-├── main.go              # Wails app entry point
-├── app.go               # Go backend (GCP APIs, tunnel management)
+├── main.go              # Wails entry (embed frontend, Run, Bind)
+├── internal/ui/         # Wails-bound App and orchestration (split .go files)
+├── internal/            # appconfig, gcp, gcessh, iaptunnel, session, winapp, mackeychain
 ├── wails.json           # Wails configuration
 ├── go.mod               # Go dependencies
 ├── frontend/
