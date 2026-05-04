@@ -105,6 +105,91 @@ When connecting via FreeRDP, you get:
 * **Audio Support** - Redirect audio from Windows VM to your Mac
 * **Secure Credential Storage** - Passwords stored securely in macOS Keychain
 
+## Use with Claude (MCP)
+
+The same Go binary set ships **`iap-mcp`**, a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes every IAP Tunnel Manager capability as MCP tools and resources. Wire it into Claude Desktop, Claude Code, or Cursor and ask in plain English: *"open RDP into prod-bastion-01"*, *"rotate the Administrator password and update the bookmark"*, *"why is my tunnel stuck?"*.
+
+### What you get
+
+- **32 MCP tools** covering ADC auth, project/VM listing, saved connections, tunnels, SSH key install (Linux), Windows password rotation, Keychain, Windows App bookmarks, and FreeRDP launch.
+- **3 MCP resources** for live state: `iap://connections`, `iap://tunnels`, and per-tunnel logs at `iap://tunnels/{id}/logs`.
+- Shared `~/Library/Application Support/IAP Tunnel Manager/config.json` with the desktop app — favorites you create from Claude show up in the UI and vice versa.
+- Tools are annotated with **read-only / destructive hints** so MCP-aware clients can require explicit approval for mutating actions (`windows_reset_password`, `connections_remove`, `auth_revoke`, …).
+
+### Build and install the MCP server
+
+```bash
+go build -o /usr/local/bin/iap-mcp ./cmd/iap-mcp
+```
+
+(Requires the same `gcloud auth application-default login` already used by the desktop app.)
+
+### Wire into Claude Desktop
+
+Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "iap-tunnel-manager": {
+      "command": "/usr/local/bin/iap-mcp"
+    }
+  }
+}
+```
+
+Restart Claude Desktop. The tools appear under the plug icon.
+
+### Wire into Cursor
+
+Edit `~/.cursor/mcp.json` (or per-project `.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "iap-tunnel-manager": {
+      "command": "/usr/local/bin/iap-mcp"
+    }
+  }
+}
+```
+
+### Install the Skills bundle
+
+Skills (`skills/*/SKILL.md`) teach Claude **when and how** to use the tools. They're loaded only when the user's intent matches a skill's `description`, so they're cheap.
+
+```bash
+mkdir -p ~/.claude/skills
+cp -r skills/* ~/.claude/skills/
+```
+
+Bundled skills:
+
+| Skill | Use when |
+|-------|----------|
+| `connect-windows-vm` | User wants to RDP into a Windows GCE VM |
+| `connect-linux-vm` | User wants an SSH session to a Linux GCE VM |
+| `rotate-windows-credentials` | User explicitly asks to rotate a Windows password |
+| `debug-tunnel` | User reports a broken / hanging tunnel |
+| `onboard-new-vm` | User wants to add new GCE VMs as saved connections |
+
+For Cursor, copy the same files into `.cursor/skills/` (or `~/.cursor/skills/`).
+
+### Try it
+
+```
+You:    What VMs do I have in my dev project?
+Claude: [calls projects_list, then vms_list]
+        Found 7 VMs in `acme-dev`. 4 are running, 2 are Windows.
+        Want me to start a tunnel to one?
+
+You:    Open Windows App for prod-bastion-01.
+Claude: [calls connections_list → tunnels_start_for_connection → freerdp_launch]
+        Tunnel up on localhost:53301; FreeRDP launching now.
+```
+
+---
+
 ## Get started
 
 ### Installation
@@ -245,22 +330,43 @@ wails build -platform darwin/universal
 
 The built application will be in `build/bin/`.
 
+### Build the MCP server
+
+```bash
+go build -o /usr/local/bin/iap-mcp ./cmd/iap-mcp
+iap-mcp --help
+```
+
+To run it for debugging:
+
+```bash
+printf '%s\n%s\n%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+  | iap-mcp
+```
+
 ### Project Structure
 
 ```
 go-iap/
-├── main.go              # Wails entry (embed frontend, Run, Bind)
-├── internal/ui/         # Wails-bound App and orchestration (split .go files)
-├── internal/            # appconfig, gcp, gcessh, iaptunnel, session, winapp, mackeychain
-├── wails.json           # Wails configuration
-├── go.mod               # Go dependencies
+├── main.go               # Wails entry (embed frontend, Run, Bind)
+├── cmd/iap-mcp/          # MCP stdio server binary (Claude integration)
+├── internal/ui/          # Wails-bound App and orchestration (split .go files)
+├── internal/mcpserver/   # MCP tool + resource registrations backed by ui.App
+├── internal/             # appconfig, gcp, gcessh, iaptunnel, session, winapp, mackeychain
+├── skills/               # Claude/Cursor SKILL.md bundles for end-user workflows
+├── wails.json            # Wails configuration
+├── go.mod                # Go dependencies
 ├── frontend/
-│   ├── index.html       # Main HTML
-│   ├── package.json     # Frontend dependencies
-│   ├── vite.config.js   # Vite configuration
+│   ├── index.html        # Main HTML
+│   ├── package.json      # Frontend dependencies
+│   ├── vite.config.js    # Vite configuration
 │   └── src/
-│       ├── main.js      # Frontend JavaScript
-│       └── style.css    # Styles
+│       ├── main.js       # Frontend JavaScript
+│       └── style.css     # Styles
+├── CLOUD.md              # Per-package map for AI agents (read first)
 └── README.md
 ```
 
