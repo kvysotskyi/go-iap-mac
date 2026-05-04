@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 
+	"github.com/kvysotskyi/go-iap/internal/ui"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -13,8 +14,7 @@ import (
 var assets embed.FS
 
 func main() {
-	// Create application with options
-	app := NewApp()
+	app := ui.NewApp()
 
 	err := wails.Run(&options.App{
 		Title:     "IAP Tunnel Manager",
@@ -26,8 +26,8 @@ func main() {
 			Assets: assets,
 		},
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
-		OnStartup:        app.startup,
-		OnShutdown:       app.shutdown,
+		OnStartup:        app.Startup,
+		OnShutdown:       app.Shutdown,
 		Bind: []interface{}{
 			app,
 		},

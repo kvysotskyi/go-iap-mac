@@ -224,8 +224,8 @@ function updateFooterAuthUI(authResult, gcloudInfo) {
 async function checkAuth() {
     try {
         // Check authentication first (ADC can work without gcloud being in PATH)
-        const result = await window.go.main.App.CheckAuth();
-        const gcloudInfo = await window.go.main.App.FindGcloud();
+        const result = await window.go.ui.App.CheckAuth();
+        const gcloudInfo = await window.go.ui.App.FindGcloud();
         updateFooterAuthUI(result, gcloudInfo);
 
         if (!result.authenticated) {
@@ -297,7 +297,7 @@ async function runAuthentication() {
     elements.authMessage.textContent = 'Opening browser for Google authentication...';
     
     try {
-        const result = await window.go.main.App.RunADCLogin();
+        const result = await window.go.ui.App.RunADCLogin();
         if (result.status === 'success') {
             hideAuthError();
             showToast('Successfully authenticated', 'success');
@@ -305,15 +305,15 @@ async function runAuthentication() {
             await loadProjects();
         } else {
             showAuthError(result.message);
-            const g = await window.go.main.App.FindGcloud();
-            const r = await window.go.main.App.CheckAuth();
+            const g = await window.go.ui.App.FindGcloud();
+            const r = await window.go.ui.App.CheckAuth();
             updateFooterAuthUI(r, g);
         }
     } catch (error) {
         showAuthError('Authentication error: ' + error.message);
         try {
-            const g = await window.go.main.App.FindGcloud();
-            const r = await window.go.main.App.CheckAuth();
+            const g = await window.go.ui.App.FindGcloud();
+            const r = await window.go.ui.App.CheckAuth();
             updateFooterAuthUI(r, g);
         } catch (_) { /* ignore */ }
     }
@@ -322,7 +322,7 @@ async function runAuthentication() {
 async function runADCLoginFromFooter() {
     showToast('Opening gcloud auth application-default login…', 'info');
     try {
-        const result = await window.go.main.App.RunADCLogin();
+        const result = await window.go.ui.App.RunADCLogin();
         if (result.status === 'success') {
             hideAuthError();
             showToast('Successfully authenticated', 'success');
@@ -347,7 +347,7 @@ async function runADCRevokeFromFooter() {
         return;
     }
     try {
-        const result = await window.go.main.App.RunADCRevoke();
+        const result = await window.go.ui.App.RunADCRevoke();
         if (result.status === 'success') {
             showToast(result.message, 'success');
         } else {
@@ -363,7 +363,7 @@ async function runADCRevokeFromFooter() {
 
 async function openGcloudInstallPage() {
     try {
-        await window.go.main.App.OpenGcloudInstallPage();
+        await window.go.ui.App.OpenGcloudInstallPage();
         showToast('Opening Google Cloud SDK installation page...', 'info');
     } catch (error) {
         showToast('Failed to open browser: ' + error.message, 'error');
@@ -375,7 +375,7 @@ async function recheckGcloud() {
     elements.checkGcloudBtn.textContent = 'Checking...';
     
     try {
-        const gcloudInfo = await window.go.main.App.FindGcloud();
+        const gcloudInfo = await window.go.ui.App.FindGcloud();
         if (gcloudInfo.found) {
             showToast('Google Cloud CLI found!', 'success');
             // Now check auth status
@@ -395,7 +395,7 @@ async function recheckGcloud() {
 
 async function checkWindowsApp() {
     try {
-        const result = await window.go.main.App.CheckWindowsApp();
+        const result = await window.go.ui.App.CheckWindowsApp();
         state.windowsAppInstalled = result.installed;
         
         if (!result.installed) {
@@ -415,7 +415,7 @@ async function openWindowsApp() {
         return;
     }
     try {
-        await window.go.main.App.OpenWindowsApp();
+        await window.go.ui.App.OpenWindowsApp();
         showToast('Opening Windows App...', 'success');
     } catch (error) {
         showToast('Failed to open Windows App: ' + error.message, 'error');
@@ -426,7 +426,7 @@ async function openWindowsApp() {
 
 async function checkFreeRDP() {
     try {
-        const result = await window.go.main.App.CheckFreeRDP();
+        const result = await window.go.ui.App.CheckFreeRDP();
         state.freeRDPInstalled = result.installed;
         
         if (!result.installed) {
@@ -444,7 +444,7 @@ async function checkFreeRDP() {
 
 async function loadConnections() {
     try {
-        const favorites = await window.go.main.App.GetFavorites();
+        const favorites = await window.go.ui.App.GetFavorites();
         state.connections = (favorites || []).map(f => {
             const platform = f.platform === 'linux' ? 'linux' : 'windows';
             const defaultPort = platform === 'linux' ? 22 : 3389;
@@ -760,7 +760,7 @@ async function saveConnection() {
     const name = state.newConnection.vm.name;
     
     try {
-        await window.go.main.App.AddFavorite(
+        await window.go.ui.App.AddFavorite(
             name,
             state.newConnection.project.id,
             state.newConnection.project.name,
@@ -812,7 +812,7 @@ async function deleteConnection() {
         // Delete Windows App bookmark first if it exists
         if (state.selectedConnection.hasBookmark && state.windowsAppInstalled && !isLinuxConnection(state.selectedConnection)) {
             try {
-                await window.go.main.App.DeleteWindowsAppBookmark(state.selectedConnection.id);
+                await window.go.ui.App.DeleteWindowsAppBookmark(state.selectedConnection.id);
             } catch (e) {
                 console.error('Failed to delete bookmark:', e);
                 // Continue with connection deletion even if bookmark deletion fails
@@ -820,7 +820,7 @@ async function deleteConnection() {
         }
         
         // Delete the connection
-        await window.go.main.App.RemoveFavorite(state.selectedConnection.id);
+        await window.go.ui.App.RemoveFavorite(state.selectedConnection.id);
         await loadConnections();
         state.selectedConnection = null;
         
@@ -872,7 +872,7 @@ async function loadProjects(filter = '') {
     elements.projectsList.innerHTML = '<div class="loading">Loading projects...</div>';
     
     try {
-        const projects = await window.go.main.App.ListProjects(filter);
+        const projects = await window.go.ui.App.ListProjects(filter);
         state.projects = projects || [];
         renderProjects(state.projects);
     } catch (error) {
@@ -918,7 +918,7 @@ async function loadVMs(projectId, filter = '') {
     elements.vmsList.innerHTML = '<div class="loading">Loading VMs...</div>';
     
     try {
-        const vms = await window.go.main.App.ListVMs(projectId, filter);
+        const vms = await window.go.ui.App.ListVMs(projectId, filter);
         state.vms = vms || [];
         renderVMs(state.vms);
     } catch (error) {
@@ -992,7 +992,7 @@ function selectVM(vmName, vmZone, vmStatus, machineType, isWindows) {
 
 async function loadTunnels() {
     try {
-        const tunnels = await window.go.main.App.GetTunnels();
+        const tunnels = await window.go.ui.App.GetTunnels();
         state.tunnels = tunnels || [];
         
         if (state.selectedConnection) {
@@ -1013,7 +1013,7 @@ async function startTunnel() {
     
     try {
         // Use the connection's fixed port
-        const tunnel = await window.go.main.App.StartTunnelForConnection(state.selectedConnection.id);
+        const tunnel = await window.go.ui.App.StartTunnelForConnection(state.selectedConnection.id);
         
         state.tunnels.unshift(tunnel);
         state.selectedTunnel = tunnel;
@@ -1040,7 +1040,7 @@ async function connectWithFreeRDP() {
     // If tunnel is already running, just launch FreeRDP
     if (activeTunnel && activeTunnel.status === 'running') {
         try {
-            await window.go.main.App.LaunchFreeRDP(state.selectedConnection.id);
+            await window.go.ui.App.LaunchFreeRDP(state.selectedConnection.id);
             showToast('Launching FreeRDP...', 'info');
         } catch (error) {
             showToast('Failed to launch FreeRDP: ' + error.message, 'error');
@@ -1056,7 +1056,7 @@ async function connectWithFreeRDP() {
     elements.connectFreeRDPBtn.textContent = 'Connecting...';
 
     try {
-        const tunnel = await window.go.main.App.StartTunnelForConnection(state.selectedConnection.id);
+        const tunnel = await window.go.ui.App.StartTunnelForConnection(state.selectedConnection.id);
         state.tunnels.unshift(tunnel);
         state.selectedTunnel = tunnel;
         updateConnectionStatus();
@@ -1066,7 +1066,7 @@ async function connectWithFreeRDP() {
         // Wait a moment for tunnel to be ready
         setTimeout(async () => {
             try {
-                await window.go.main.App.LaunchFreeRDP(state.selectedConnection.id);
+                await window.go.ui.App.LaunchFreeRDP(state.selectedConnection.id);
                 showToast('Launching FreeRDP...', 'info');
             } catch (rdpError) {
                 showToast('Failed to launch FreeRDP: ' + rdpError.message, 'error');
@@ -1094,7 +1094,7 @@ async function stopTunnel() {
     elements.stopTunnelBtn.textContent = 'Stopping...';
     
     try {
-        await window.go.main.App.StopTunnel(activeTunnel.id);
+        await window.go.ui.App.StopTunnel(activeTunnel.id);
         
         const idx = state.tunnels.findIndex(t => t.id === activeTunnel.id);
         if (idx >= 0) {
@@ -1123,7 +1123,7 @@ async function stopAllTunnels() {
     elements.stopAllBtn.textContent = 'Stopping...';
     
     try {
-        const count = await window.go.main.App.StopAllTunnels();
+        const count = await window.go.ui.App.StopAllTunnels();
         await loadTunnels();
         showToast(`Stopped ${count} tunnel(s)`, 'success');
     } catch (error) {
@@ -1156,7 +1156,7 @@ async function launchSSHSession() {
 
     if (activeTunnel && activeTunnel.status === 'running') {
         try {
-            await window.go.main.App.LaunchSSHInTerminal(state.selectedConnection.id);
+            await window.go.ui.App.LaunchSSHInTerminal(state.selectedConnection.id);
             showToast('Opening Terminal…', 'info');
         } catch (error) {
             showToast(error?.message || String(error), 'error');
@@ -1169,7 +1169,7 @@ async function launchSSHSession() {
     elements.openSshBtn.textContent = 'Connecting…';
 
     try {
-        const tunnel = await window.go.main.App.StartTunnelForConnection(state.selectedConnection.id);
+        const tunnel = await window.go.ui.App.StartTunnelForConnection(state.selectedConnection.id);
         state.tunnels.unshift(tunnel);
         state.selectedTunnel = tunnel;
         updateConnectionStatus();
@@ -1178,7 +1178,7 @@ async function launchSSHSession() {
 
         setTimeout(async () => {
             try {
-                await window.go.main.App.LaunchSSHInTerminal(state.selectedConnection.id);
+                await window.go.ui.App.LaunchSSHInTerminal(state.selectedConnection.id);
                 showToast('Opening Terminal…', 'info');
             } catch (e) {
                 showToast(e?.message || String(e), 'error');
@@ -1234,7 +1234,7 @@ async function saveSSHUsernameFromModal() {
     if (!state.selectedConnection) return;
     const u = elements.sshUserModalInput?.value?.trim() ?? '';
     try {
-        await window.go.main.App.SetConnectionUsername(state.selectedConnection.id, u);
+        await window.go.ui.App.SetConnectionUsername(state.selectedConnection.id, u);
         state.selectedConnection.username = u;
         const idx = state.connections.findIndex(c => c.id === state.selectedConnection.id);
         if (idx >= 0) {
@@ -1286,7 +1286,7 @@ async function executeInstallSSHPubkey() {
     hideInstallSSHPubkeyModal();
     showLoadingModal('Installing SSH public key on the VM...');
     try {
-        const result = await window.go.main.App.InstallSSHPublicKeyOnInstance(
+        const result = await window.go.ui.App.InstallSSHPublicKeyOnInstance(
             state.selectedConnection.id,
             username,
             publicKey
@@ -1295,7 +1295,7 @@ async function executeInstallSSHPubkey() {
         if (result.success) {
             showSSHKeyResultModal(result, 'install');
             try {
-                await window.go.main.App.SetConnectionUsername(state.selectedConnection.id, username);
+                await window.go.ui.App.SetConnectionUsername(state.selectedConnection.id, username);
                 state.selectedConnection.username = username;
                 const idx = state.connections.findIndex(c => c.id === state.selectedConnection.id);
                 if (idx >= 0) {
@@ -1344,7 +1344,7 @@ async function executeGenerateSSHKeyPair() {
     hideGenerateSSHKeyModal();
     showLoadingModal('Generating SSH key pair and installing public key...');
     try {
-        const result = await window.go.main.App.GenerateInstallSSHKeyPair(
+        const result = await window.go.ui.App.GenerateInstallSSHKeyPair(
             state.selectedConnection.id,
             username
         );
@@ -1363,7 +1363,7 @@ async function executeGenerateSSHKeyPair() {
                 sshIdEl.title = privPath;
             }
             try {
-                await window.go.main.App.SetConnectionUsername(state.selectedConnection.id, username);
+                await window.go.ui.App.SetConnectionUsername(state.selectedConnection.id, username);
                 state.selectedConnection.username = username;
                 const idx = state.connections.findIndex(c => c.id === state.selectedConnection.id);
                 if (idx >= 0) {
@@ -1482,7 +1482,7 @@ async function executeBookmarkCreation() {
         showLoadingModal('Generating Windows password...\nThis may take up to 90 seconds.');
         
         try {
-            const result = await window.go.main.App.GenerateWindowsPassword({
+            const result = await window.go.ui.App.GenerateWindowsPassword({
                 connectionId: state.selectedConnection.id,
                 username: username,
                 saveToKeychain: saveToKeychain,
@@ -1533,7 +1533,7 @@ async function executeBookmarkCreation() {
     } else {
         // Create bookmark without credentials
         try {
-            const result = await window.go.main.App.CreateWindowsAppBookmark(
+            const result = await window.go.ui.App.CreateWindowsAppBookmark(
                 state.selectedConnection.projectId,
                 state.selectedConnection.vmName,
                 state.selectedConnection.zone,
@@ -1552,7 +1552,7 @@ async function executeBookmarkCreation() {
                 
                 // Update bookmark status in backend
                 try {
-                    await window.go.main.App.UpdateConnectionBookmarkStatus(
+                    await window.go.ui.App.UpdateConnectionBookmarkStatus(
                         state.selectedConnection.id,
                         true,
                         false // no credentials
@@ -1692,7 +1692,7 @@ async function executePasswordGeneration() {
     showLoadingModal('Generating Windows password...\nThis may take up to 90 seconds.');
     
     try {
-        const result = await window.go.main.App.GenerateWindowsPassword({
+        const result = await window.go.ui.App.GenerateWindowsPassword({
             connectionId: state.selectedConnection.id,
             username: username,
             saveToKeychain: saveToKeychain,
@@ -1885,7 +1885,7 @@ function startStatusPolling() {
         if (state.tunnels.length === 0 && !state.selectedConnection) return;
         
         try {
-            const tunnels = await window.go.main.App.GetTunnels();
+            const tunnels = await window.go.ui.App.GetTunnels();
             state.tunnels = tunnels || [];
             
             if (state.selectedConnection) {

@@ -4,11 +4,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/kvysotskyi/go-iap/internal/ui"
 )
 
-// Regression: Wails binds *App; these methods must appear on the pointer type (see *_GOOS.go naming in go help buildconstraint).
+// Wails binds exported methods on the app struct. This test stays in package main (small entry package)
+// and imports internal/ui, which cannot import main.
 func TestAppSSHKeyMethodsForWailsBinding(t *testing.T) {
-	ty := reflect.TypeOf((*App)(nil))
+	ty := reflect.TypeOf((*ui.App)(nil))
 	for _, name := range []string{
 		"InstallSSHPublicKeyOnInstance",
 		"GenerateInstallSSHKeyPair",
@@ -22,7 +25,7 @@ func TestAppSSHKeyMethodsForWailsBinding(t *testing.T) {
 					sshLike = append(sshLike, n)
 				}
 			}
-			t.Fatalf("missing *App method %q (Wails will not expose it). SSH-like methods: %v", name, sshLike)
+			t.Fatalf("missing *ui.App method %q (Wails will not expose it). SSH-like methods: %v", name, sshLike)
 		}
 		if !m.IsExported() {
 			t.Fatalf("method %q must be exported for Wails", name)
