@@ -115,7 +115,11 @@ const elements = {
     bookmarkUsername: document.getElementById('bookmark-username'),
     bookmarkSaveKeychain: document.getElementById('bookmark-save-keychain'),
     bookmarkCancelBtn: document.getElementById('bookmark-cancel-btn'),
-    bookmarkCreateBtn: document.getElementById('bookmark-create-btn')
+    bookmarkCreateBtn: document.getElementById('bookmark-create-btn'),
+    // App footer (gcloud)
+    footerGoogleAccount: document.getElementById('footer-google-account'),
+    footerGoogleSignIn: document.getElementById('footer-google-signin'),
+    footerGoogleSignOut: document.getElementById('footer-google-signout')
 };
 
 // Confirm modal state
@@ -142,18 +146,43 @@ async function init() {
 
 // ==================== Authentication ====================
 
+function updateFooterAuthUI(authResult, gcloudInfo) {
+    const acc = elements.footerGoogleAccount;
+    const signIn = elements.footerGoogleSignIn;
+    const signOut = elements.footerGoogleSignOut;
+    if (!acc || !signIn || !signOut) {
+        return;
+    }
+
+    const gFound = gcloudInfo && gcloudInfo.found;
+
+    if (authResult.authenticated) {
+        acc.textContent = authResult.email || 'ADC active (no active gcloud account)';
+        signIn.textContent = 'Switch account…';
+        signIn.classList.remove('hidden');
+        signIn.disabled = !gFound;
+        signOut.classList.remove('hidden');
+        signOut.disabled = !gFound;
+    } else {
+        acc.textContent = 'Application default credentials off';
+        signIn.textContent = 'Sign in…';
+        signIn.classList.remove('hidden');
+        signIn.disabled = !gFound;
+        signOut.classList.add('hidden');
+    }
+}
+
 async function checkAuth() {
     try {
         // Check authentication first (ADC can work without gcloud being in PATH)
         const result = await window.go.main.App.CheckAuth();
+        const gcloudInfo = await window.go.main.App.FindGcloud();
+        updateFooterAuthUI(result, gcloudInfo);
+
         if (!result.authenticated) {
-            // Auth failed - check if gcloud is available for re-authentication
-            const gcloudInfo = await window.go.main.App.FindGcloud();
             if (!gcloudInfo.found) {
-                // gcloud not found - show install prompt
                 showGcloudMissing();
             } else {
-                // gcloud found but not authenticated - show auth button
                 showAuthError(result.error);
             }
             elements.connectionStatus.classList.add('disconnected');
@@ -164,6 +193,7 @@ async function checkAuth() {
             return true;
         }
     } catch (error) {
+        updateFooterAuthUI({ authenticated: false, email: '' }, { found: false });
         showAuthError('Failed to check authentication: ' + error.message);
         elements.connectionStatus.classList.add('disconnected');
         return false;
@@ -222,12 +252,63 @@ async function runAuthentication() {
         if (result.status === 'success') {
             hideAuthError();
             showToast('Successfully authenticated', 'success');
+            await checkAuth();
             await loadProjects();
         } else {
             showAuthError(result.message);
+            const g = await window.go.main.App.FindGcloud();
+            const r = await window.go.main.App.CheckAuth();
+            updateFooterAuthUI(r, g);
         }
     } catch (error) {
         showAuthError('Authentication error: ' + error.message);
+        try {
+            const g = await window.go.main.App.FindGcloud();
+            const r = await window.go.main.App.CheckAuth();
+            updateFooterAuthUI(r, g);
+        } catch (_) { /* ignore */ }
+    }
+}
+
+async function runADCLoginFromFooter() {
+    showToast('Opening gcloud auth application-default login…', 'info');
+    try {
+        const result = await window.go.main.App.RunADCLogin();
+        if (result.status === 'success') {
+            hideAuthError();
+            showToast('Successfully authenticated', 'success');
+            await checkAuth();
+            await loadProjects();
+        } else {
+            showToast(result.message, 'error');
+            await checkAuth();
+        }
+    } catch (error) {
+        showToast('Authentication error: ' + error.message, 'error');
+        await checkAuth();
+    }
+}
+
+async function runADCRevokeFromFooter() {
+    const confirmed = await showConfirm(
+        'Sign out',
+        'Run gcloud auth application-default revoke? This removes Application Default Credentials from this machine.'
+    );
+    if (!confirmed) {
+        return;
+    }
+    try {
+        const result = await window.go.main.App.RunADCRevoke();
+        if (result.status === 'success') {
+            showToast(result.message, 'success');
+        } else {
+            showToast(result.message, 'error');
+        }
+        await checkAuth();
+        await loadProjects();
+    } catch (error) {
+        showToast('Revoke failed: ' + error.message, 'error');
+        await checkAuth();
     }
 }
 
@@ -1341,6 +1422,12 @@ function setupEventListeners() {
     elements.authBtn.addEventListener('click', runAuthentication);
     elements.installGcloudBtn.addEventListener('click', openGcloudInstallPage);
     elements.checkGcloudBtn.addEventListener('click', recheckGcloud);
+    if (elements.footerGoogleSignIn) {
+        elements.footerGoogleSignIn.addEventListener('click', runADCLoginFromFooter);
+    }
+    if (elements.footerGoogleSignOut) {
+        elements.footerGoogleSignOut.addEventListener('click', runADCRevokeFromFooter);
+    }
     
     // Top bar
     elements.openWindowsAppBtn.addEventListener('click', openWindowsApp);

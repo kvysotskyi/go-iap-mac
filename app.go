@@ -634,9 +634,32 @@ func (a *App) CheckAuth() AuthStatus {
 		}
 	}
 
-	return AuthStatus{
-		Authenticated: true,
+	st := AuthStatus{Authenticated: true}
+	if g := a.FindGcloud(); g.Found && g.Path != "" {
+		// Shown in UI as the Google identity; sourced from gcloud CLI (`auth list`), not HTTP token introspection.
+		st.Email = a.gcloudActiveAccount(g.Path)
 	}
+	return st
+}
+
+// gcloudActiveAccount returns the account marked ACTIVE from `gcloud auth list`.
+// Application Default Credentials may have been issued for a different login; align them with
+// `gcloud auth application-default login` using the same user when possible.
+func (a *App) gcloudActiveAccount(gcloudPath string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, gcloudPath, "auth", "list", "--filter=status:ACTIVE", "--format=value(account)")
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		s := strings.TrimSpace(line)
+		if s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // FindGcloud finds the gcloud CLI path
@@ -762,6 +785,40 @@ func (a *App) RunADCLogin() AuthProgress {
 	return AuthProgress{
 		Status:  "success",
 		Message: "Successfully authenticated with Google Cloud",
+	}
+}
+
+// RunADCRevoke runs `gcloud auth application-default revoke` and drops the in-memory token source.
+func (a *App) RunADCRevoke() AuthProgress {
+	gcloudInfo := a.FindGcloud()
+	if !gcloudInfo.Found {
+		return AuthProgress{
+			Status:  "error",
+			Message: gcloudInfo.Error,
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, gcloudInfo.Path, "auth", "application-default", "revoke")
+	output, err := cmd.CombinedOutput()
+	a.tokenSource = nil
+
+	if err != nil {
+		return AuthProgress{
+			Status:  "error",
+			Message: fmt.Sprintf("gcloud auth application-default revoke failed: %v\n%s", err, strings.TrimSpace(string(output))),
+		}
+	}
+
+	msg := strings.TrimSpace(string(output))
+	if msg == "" {
+		msg = "Application Default Credentials revoked"
+	}
+	return AuthProgress{
+		Status:  "success",
+		Message: msg,
 	}
 }
 

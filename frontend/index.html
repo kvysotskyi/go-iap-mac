@@ -432,6 +432,15 @@
     <!-- Toast Container -->
     <div id="toast-container" class="toast-container"></div>
 
+    <footer id="app-footer" title="Account line uses the active identity from gcloud auth list. This app uses Application Default Credentials (gcloud auth application-default login).">
+        <div class="footer-google">
+            <span class="footer-google-label">Google</span>
+            <span id="footer-google-account" class="footer-google-account">—</span>
+            <button type="button" id="footer-google-signin" class="btn-footer-link hidden">Sign in…</button>
+            <button type="button" id="footer-google-signout" class="btn-footer-link hidden">Sign out</button>
+        </div>
+    </footer>
+
     <script type="module" src="/src/main.js"></script>
 </body>
 </html>
