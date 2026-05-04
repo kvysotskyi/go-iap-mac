@@ -1,5 +1,8 @@
 // IAP Tunnel Manager - Frontend JavaScript
 
+// Windows logo (2012) — https://commons.wikimedia.org/wiki/File:Windows_logo_-_2012.svg
+const WINDOWS_LOGO_SVG = `<svg class="os-icon-svg os-icon-windows" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 88" aria-hidden="true"><path fill="currentColor" d="M0 12.402l35.687-4.86.016 34.423-35.67.203zm35.67 33.529l.028 34.453L.028 75.48.026 45.7zm4.326-39.025L87.314 0v41.527l-47.318.376zm47.329 39.349l-.011 41.34-47.318-6.678-.066-34.739z"/></svg>`;
+
 // State
 const state = {
     connections: [],        // Saved connections (formerly favorites)
@@ -39,6 +42,7 @@ const elements = {
     connectionStatus: document.getElementById('connection-status'),
     openWindowsAppBtn: document.getElementById('open-windows-app-btn'),
     // Connections panel
+    connectionsSearch: document.getElementById('connections-search'),
     connectionsList: document.getElementById('connections-list'),
     newConnectionBtn: document.getElementById('new-connection-btn'),
     // Views
@@ -52,6 +56,9 @@ const elements = {
     overflowMenu: document.getElementById('overflow-menu'),
     menuCreateBookmark: document.getElementById('menu-create-bookmark'),
     menuGeneratePassword: document.getElementById('menu-generate-password'),
+    menuSetSSHUser: document.getElementById('menu-set-ssh-user'),
+    menuInstallSSHPubkey: document.getElementById('menu-install-ssh-pubkey'),
+    menuGenerateSSHKey: document.getElementById('menu-generate-ssh-key'),
     menuDeleteConnection: document.getElementById('menu-delete-connection'),
     detailProject: document.getElementById('detail-project'),
     detailVm: document.getElementById('detail-vm'),
@@ -59,8 +66,14 @@ const elements = {
     detailAddress: document.getElementById('detail-address'),
     startTunnelBtn: document.getElementById('start-tunnel-btn'),
     connectFreeRDPBtn: document.getElementById('connect-freerdp-btn'),
+    openSshBtn: document.getElementById('open-ssh-btn'),
     stopTunnelBtn: document.getElementById('stop-tunnel-btn'),
     copyAddressBtn: document.getElementById('copy-address-btn'),
+    detailActionsWindows: document.getElementById('detail-actions-windows'),
+    detailActionsLinux: document.getElementById('detail-actions-linux'),
+    overflowMenuWindows: document.getElementById('overflow-menu-windows'),
+    overflowMenuLinux: document.getElementById('overflow-menu-linux'),
+    detailUsernameLabel: document.getElementById('detail-username-label'),
     copyLogsBtn: document.getElementById('copy-logs-btn'),
     clearLogsBtn: document.getElementById('clear-logs-btn'),
     // Panel footer buttons
@@ -75,6 +88,8 @@ const elements = {
     summaryProject: document.getElementById('summary-project'),
     summaryVm: document.getElementById('summary-vm'),
     summaryZone: document.getElementById('summary-zone'),
+    sshUsernameGroup: document.getElementById('ssh-username-group'),
+    sshUsernameInput: document.getElementById('ssh-username-input'),
     cancelConnectionBtn: document.getElementById('cancel-connection-btn'),
     saveConnectionBtn: document.getElementById('save-connection-btn'),
     // Password modals
@@ -116,6 +131,36 @@ const elements = {
     bookmarkSaveKeychain: document.getElementById('bookmark-save-keychain'),
     bookmarkCancelBtn: document.getElementById('bookmark-cancel-btn'),
     bookmarkCreateBtn: document.getElementById('bookmark-create-btn'),
+    sshUserModal: document.getElementById('ssh-user-modal'),
+    sshUserModalClose: document.getElementById('ssh-user-modal-close'),
+    sshUserModalInput: document.getElementById('ssh-user-modal-input'),
+    sshUserCancelBtn: document.getElementById('ssh-user-cancel-btn'),
+    sshUserSaveBtn: document.getElementById('ssh-user-save-btn'),
+    sshPubkeyModal: document.getElementById('ssh-pubkey-modal'),
+    sshPubkeyModalClose: document.getElementById('ssh-pubkey-modal-close'),
+    sshPubkeyCancelBtn: document.getElementById('ssh-pubkey-cancel-btn'),
+    sshPubkeyInstallBtn: document.getElementById('ssh-pubkey-install-btn'),
+    sshPubkeyUsername: document.getElementById('ssh-pubkey-username'),
+    sshPubkeyInput: document.getElementById('ssh-pubkey-input'),
+    sshGenerateKeyModal: document.getElementById('ssh-generate-key-modal'),
+    sshGenerateKeyModalClose: document.getElementById('ssh-generate-key-modal-close'),
+    sshGenerateKeyCancelBtn: document.getElementById('ssh-generate-key-cancel-btn'),
+    sshGenerateKeyRunBtn: document.getElementById('ssh-generate-key-run-btn'),
+    sshGenerateKeyUsername: document.getElementById('ssh-generate-key-username'),
+    sshKeyResultModal: document.getElementById('ssh-key-result-modal'),
+    sshKeyResultModalClose: document.getElementById('ssh-key-result-modal-close'),
+    sshKeyResultDoneBtn: document.getElementById('ssh-key-result-done-btn'),
+    sshKeyResultTitle: document.getElementById('ssh-key-result-title'),
+    sshKeyResultIntro: document.getElementById('ssh-key-result-intro'),
+    sshKeyResultUserRow: document.getElementById('ssh-key-result-user-row'),
+    sshKeyResultUsername: document.getElementById('ssh-key-result-username'),
+    sshKeyResultPublineWrap: document.getElementById('ssh-key-result-publine-wrap'),
+    sshKeyResultPubline: document.getElementById('ssh-key-result-publine'),
+    sshKeyResultPrivpathRow: document.getElementById('ssh-key-result-privpath-row'),
+    sshKeyResultPrivpath: document.getElementById('ssh-key-result-privpath'),
+    sshKeyResultPubpathRow: document.getElementById('ssh-key-result-pubpath-row'),
+    sshKeyResultPubpath: document.getElementById('ssh-key-result-pubpath'),
+    sshKeyResultWarning: document.getElementById('ssh-key-result-warning'),
     // App footer (gcloud)
     footerGoogleAccount: document.getElementById('footer-google-account'),
     footerGoogleSignIn: document.getElementById('footer-google-signin'),
@@ -124,6 +169,10 @@ const elements = {
 
 // Confirm modal state
 let confirmResolve = null;
+
+function isLinuxConnection(conn) {
+    return conn && conn.platform === 'linux';
+}
 
 // Initialize
 async function init() {
@@ -396,19 +445,25 @@ async function checkFreeRDP() {
 async function loadConnections() {
     try {
         const favorites = await window.go.main.App.GetFavorites();
-        state.connections = (favorites || []).map(f => ({
-            id: f.id,
-            name: f.displayName,
-            projectId: f.projectId,
-            projectName: f.projectName,
-            vmName: f.instanceName,
-            zone: f.zone,
-            remotePort: f.remotePort || 3389,
-            localPort: f.localPort || 0,
-            username: f.username || '',
-            hasBookmark: f.hasBookmark || false,
-            bookmarkHasCreds: f.bookmarkHasCreds || false
-        }));
+        state.connections = (favorites || []).map(f => {
+            const platform = f.platform === 'linux' ? 'linux' : 'windows';
+            const defaultPort = platform === 'linux' ? 22 : 3389;
+            return {
+                id: f.id,
+                name: f.displayName,
+                projectId: f.projectId,
+                projectName: f.projectName,
+                vmName: f.instanceName,
+                zone: f.zone,
+                platform,
+                remotePort: f.remotePort || defaultPort,
+                localPort: f.localPort || 0,
+                username: f.username || '',
+                hasBookmark: f.hasBookmark || false,
+                bookmarkHasCreds: f.bookmarkHasCreds || false,
+                sshIdentityPath: f.sshIdentityPath || ''
+            };
+        });
         renderConnectionsList();
     } catch (error) {
         console.error('Failed to load connections:', error);
@@ -416,31 +471,90 @@ async function loadConnections() {
     }
 }
 
+function getFilteredConnections() {
+    const q = (elements.connectionsSearch?.value || '').trim().toLowerCase();
+    if (!q) {
+        return state.connections;
+    }
+    return state.connections.filter((conn) => {
+        const hay = [
+            conn.name,
+            conn.vmName,
+            conn.projectId,
+            conn.projectName || '',
+            conn.zone,
+            conn.platform || ''
+        ]
+            .join(' ')
+            .toLowerCase();
+        return hay.includes(q);
+    });
+}
+
+function connectionProjectLabel(conn) {
+    const name = (conn.projectName || '').trim();
+    const id = (conn.projectId || '').trim();
+    if (name && id && name !== id) {
+        return `${name} (${id})`;
+    }
+    return name || id || '—';
+}
+
 function renderConnectionsList() {
+    if (elements.connectionsSearch) {
+        elements.connectionsSearch.disabled = state.connections.length === 0;
+    }
+
     if (state.connections.length === 0) {
         elements.connectionsList.innerHTML = '<div class="connections-empty">No saved connections yet</div>';
         return;
     }
-    
-    elements.connectionsList.innerHTML = state.connections.map(conn => {
-        const isSelected = state.selectedConnection?.id === conn.id;
-        const tunnelsForConn = getConnectionTunnels(conn);
-        const hasRunning = tunnelsForConn.some(t => t.status === 'running' || t.status === 'starting');
-        const statusClass = hasRunning ? (tunnelsForConn.some(t => t.status === 'running') ? 'running' : 'starting') : '';
-        
-        return `
-            <div class="connection-item ${isSelected ? 'selected' : ''}" data-connection-id="${conn.id}">
+
+    const filtered = getFilteredConnections();
+
+    if (filtered.length === 0) {
+        elements.connectionsList.innerHTML =
+            '<div class="connections-empty">No matching connections</div>';
+        return;
+    }
+
+    elements.connectionsList.innerHTML = filtered
+        .map((conn) => {
+            const isSelected = state.selectedConnection?.id === conn.id;
+            const tunnelsForConn = getConnectionTunnels(conn);
+            const hasRunning = tunnelsForConn.some(
+                (t) => t.status === 'running' || t.status === 'starting'
+            );
+            const statusClass = hasRunning
+                ? tunnelsForConn.some((t) => t.status === 'running')
+                    ? 'running'
+                    : 'starting'
+                : '';
+            const titleBits = [conn.zone];
+            if (conn.name && conn.name !== conn.vmName) {
+                titleBits.unshift(`Saved as: ${conn.name}`);
+            }
+            const rowTitle = escapeHtml(titleBits.filter(Boolean).join(' · '));
+            const linux = isLinuxConnection(conn);
+            const osLabel = linux ? 'Linux' : 'Windows';
+            const osInner = linux ? '🐧' : WINDOWS_LOGO_SVG;
+            const osExtraClass = linux ? 'connection-item-os-emoji' : 'connection-item-os-windows';
+
+            return `
+            <div class="connection-item ${isSelected ? 'selected' : ''}" data-connection-id="${conn.id}" title="${rowTitle}">
                 <div class="connection-item-name">
                     <span class="connection-item-status ${statusClass}"></span>
-                    ${escapeHtml(conn.name)}
+                    <span class="connection-item-os ${osExtraClass}" title="${osLabel}">${osInner}</span>
+                    <span class="connection-item-title">${escapeHtml(conn.vmName)}</span>
                 </div>
-                <div class="connection-item-details">${escapeHtml(conn.vmName)} • ${escapeHtml(conn.zone)}</div>
+                <div class="connection-item-details">${escapeHtml(connectionProjectLabel(conn))}</div>
             </div>
         `;
-    }).join('');
-    
+        })
+        .join('');
+
     // Add click handlers
-    elements.connectionsList.querySelectorAll('.connection-item').forEach(item => {
+    elements.connectionsList.querySelectorAll('.connection-item').forEach((item) => {
         item.addEventListener('click', () => selectConnection(item.dataset.connectionId));
     });
 }
@@ -461,12 +575,39 @@ function selectConnection(connectionId) {
     // Update fixed address (always show the connection's port)
     elements.detailAddress.textContent = `localhost:${conn.localPort}`;
     
+    const detailPlatform = document.getElementById('detail-platform');
+    if (detailPlatform) {
+        detailPlatform.textContent = isLinuxConnection(conn) ? 'Linux (SSH)' : 'Windows (RDP)';
+    }
+
+    if (elements.detailUsernameLabel) {
+        elements.detailUsernameLabel.textContent = isLinuxConnection(conn) ? 'SSH user:' : 'Windows user:';
+    }
+
     // Update username
     const detailUsername = document.getElementById('detail-username');
     if (detailUsername) {
-        detailUsername.textContent = conn.username || '-';
+        detailUsername.textContent = conn.username || (isLinuxConnection(conn) ? '(macOS login name)' : '-');
     }
-    
+
+    const sshIdRow = document.getElementById('detail-ssh-identity-row');
+    const sshIdEl = document.getElementById('detail-ssh-identity');
+    if (sshIdRow && sshIdEl) {
+        if (isLinuxConnection(conn)) {
+            sshIdRow.classList.remove('hidden');
+            const p = conn.sshIdentityPath || '';
+            sshIdEl.textContent = p ? p : 'Default (~/.ssh / ssh-agent)';
+            sshIdEl.title = p;
+        } else {
+            sshIdRow.classList.add('hidden');
+        }
+    }
+
+    const bookmarkRow = document.getElementById('detail-bookmark-row');
+    if (bookmarkRow) {
+        bookmarkRow.classList.toggle('hidden', isLinuxConnection(conn));
+    }
+
     // Update bookmark status
     updateBookmarkStatusDisplay(conn);
     
@@ -482,7 +623,12 @@ function selectConnection(connectionId) {
 function updateBookmarkStatusDisplay(conn) {
     const detailBookmark = document.getElementById('detail-bookmark');
     if (!detailBookmark) return;
-    
+
+    if (isLinuxConnection(conn)) {
+        detailBookmark.textContent = '';
+        return;
+    }
+
     if (!conn.hasBookmark) {
         detailBookmark.innerHTML = '<span class="status-icon">-</span> No bookmark';
         detailBookmark.className = 'info-value bookmark-status no-bookmark';
@@ -558,6 +704,12 @@ function showNewConnectionForm() {
     elements.summaryProject.textContent = '-';
     elements.summaryVm.textContent = '-';
     elements.summaryZone.textContent = '-';
+    if (elements.sshUsernameInput) {
+        elements.sshUsernameInput.value = '';
+    }
+    if (elements.sshUsernameGroup) {
+        elements.sshUsernameGroup.classList.add('hidden');
+    }
     elements.vmSearch.disabled = true;
     elements.vmSearch.value = '';
     elements.vmsList.innerHTML = '<div class="placeholder">Select a project first</div>';
@@ -588,13 +740,11 @@ async function saveConnection() {
         return;
     }
     
-    // Check if VM is Windows (should have "windows" in the OS or machine type description)
     const vm = state.newConnection.vm;
-    if (!vm.isWindows) {
-        showToast('Only Windows VMs can be saved. This VM does not appear to be running Windows.', 'error');
-        return;
-    }
-    
+    const platform = vm.isWindows ? 'windows' : 'linux';
+    const remotePort = vm.isWindows ? 3389 : 22;
+    const sshUser = elements.sshUsernameInput?.value?.trim() || '';
+
     // Check if connection already exists
     const existingConn = state.connections.find(c => 
         c.projectId === state.newConnection.project.id &&
@@ -616,8 +766,10 @@ async function saveConnection() {
             state.newConnection.project.name,
             state.newConnection.vm.name,
             state.newConnection.vm.zone,
-            3389,
-            0
+            remotePort,
+            0,
+            platform,
+            sshUser
         );
         
         await loadConnections();
@@ -647,8 +799,8 @@ async function deleteConnection() {
         return;
     }
     
-    const hasBookmark = state.selectedConnection.hasBookmark;
-    const confirmMessage = hasBookmark 
+    const hasBookmark = state.selectedConnection.hasBookmark && !isLinuxConnection(state.selectedConnection);
+    const confirmMessage = hasBookmark
         ? `Are you sure you want to delete "${state.selectedConnection.name}"? This will also delete the Windows App bookmark. This cannot be undone.`
         : `Are you sure you want to delete "${state.selectedConnection.name}"? This cannot be undone.`;
     
@@ -658,7 +810,7 @@ async function deleteConnection() {
     
     try {
         // Delete Windows App bookmark first if it exists
-        if (hasBookmark && state.windowsAppInstalled) {
+        if (state.selectedConnection.hasBookmark && state.windowsAppInstalled && !isLinuxConnection(state.selectedConnection)) {
             try {
                 await window.go.main.App.DeleteWindowsAppBookmark(state.selectedConnection.id);
             } catch (e) {
@@ -783,8 +935,9 @@ function renderVMs(vms) {
     elements.vmsList.innerHTML = vms.map(vm => {
         const isSelected = state.newConnection.vm?.name === vm.name && state.newConnection.vm?.zone === vm.zone;
         const statusClass = (vm.status || 'unknown').toLowerCase();
-        const osIcon = vm.isWindows ? '🪟' : '🐧';
+        const osInner = vm.isWindows ? WINDOWS_LOGO_SVG : '🐧';
         const osClass = vm.isWindows ? 'os-windows' : 'os-linux';
+        const osWrapClass = vm.isWindows ? 'os-icon os-icon-windows-wrap' : 'os-icon os-icon-emoji-wrap';
         return `
             <div class="list-item ${isSelected ? 'selected' : ''} ${osClass}" 
                  data-vm-name="${vm.name}" 
@@ -793,7 +946,7 @@ function renderVMs(vms) {
                  data-vm-machine-type="${vm.machineType || ''}"
                  data-vm-is-windows="${vm.isWindows}">
                 <div class="list-item-title">
-                    <span class="os-icon">${osIcon}</span>
+                    <span class="${osWrapClass}">${osInner}</span>
                     ${escapeHtml(vm.name)}
                     <span class="vm-status ${statusClass}">${vm.status || 'UNKNOWN'}</span>
                 </div>
@@ -826,7 +979,11 @@ function selectVM(vmName, vmZone, vmStatus, machineType, isWindows) {
     
     elements.summaryVm.textContent = vmName;
     elements.summaryZone.textContent = vmZone;
-    
+
+    if (elements.sshUsernameGroup) {
+        elements.sshUsernameGroup.classList.toggle('hidden', isWindows);
+    }
+
     renderVMs(state.vms);
     updateButtons();
 }
@@ -874,7 +1031,9 @@ async function startTunnel() {
 }
 
 async function connectWithFreeRDP() {
-    if (!state.selectedConnection || state.isStartingTunnel) return;
+    if (!state.selectedConnection || state.isStartingTunnel || isLinuxConnection(state.selectedConnection)) {
+        return;
+    }
 
     const activeTunnel = getActiveConnectionTunnel(state.selectedConnection);
     
@@ -988,6 +1147,54 @@ function copyAddress() {
     });
 }
 
+async function launchSSHSession() {
+    if (!state.selectedConnection || !isLinuxConnection(state.selectedConnection) || state.isStartingTunnel) {
+        return;
+    }
+
+    const activeTunnel = getActiveConnectionTunnel(state.selectedConnection);
+
+    if (activeTunnel && activeTunnel.status === 'running') {
+        try {
+            await window.go.main.App.LaunchSSHInTerminal(state.selectedConnection.id);
+            showToast('Opening Terminal…', 'info');
+        } catch (error) {
+            showToast(error?.message || String(error), 'error');
+        }
+        return;
+    }
+
+    state.isStartingTunnel = true;
+    elements.openSshBtn.disabled = true;
+    elements.openSshBtn.textContent = 'Connecting…';
+
+    try {
+        const tunnel = await window.go.main.App.StartTunnelForConnection(state.selectedConnection.id);
+        state.tunnels.unshift(tunnel);
+        state.selectedTunnel = tunnel;
+        updateConnectionStatus();
+        renderConnectionsList();
+        showToast(`Tunnel started on port ${tunnel.localPort}`, 'success');
+
+        setTimeout(async () => {
+            try {
+                await window.go.main.App.LaunchSSHInTerminal(state.selectedConnection.id);
+                showToast('Opening Terminal…', 'info');
+            } catch (e) {
+                showToast(e?.message || String(e), 'error');
+                await stopTunnel();
+            }
+        }, 500);
+    } catch (error) {
+        const errorMsg = error?.message || String(error) || 'Unknown error';
+        showToast('Failed to start tunnel: ' + errorMsg, 'error');
+    } finally {
+        state.isStartingTunnel = false;
+        elements.openSshBtn.textContent = 'SSH in Terminal';
+        updateButtons();
+    }
+}
+
 function copyLogs() {
     const container = elements.logsContainer;
     const entries = container.querySelectorAll('.log-entry');
@@ -1006,8 +1213,234 @@ function copyLogs() {
 
 // ==================== Menu Actions ====================
 
+function showSSHUserModal() {
+    if (!state.selectedConnection || !isLinuxConnection(state.selectedConnection)) return;
+    hideOverflowMenu();
+    if (elements.sshUserModalInput) {
+        elements.sshUserModalInput.value = state.selectedConnection.username || '';
+    }
+    if (elements.sshUserModal) {
+        elements.sshUserModal.classList.remove('hidden');
+    }
+}
+
+function hideSSHUserModal() {
+    if (elements.sshUserModal) {
+        elements.sshUserModal.classList.add('hidden');
+    }
+}
+
+async function saveSSHUsernameFromModal() {
+    if (!state.selectedConnection) return;
+    const u = elements.sshUserModalInput?.value?.trim() ?? '';
+    try {
+        await window.go.main.App.SetConnectionUsername(state.selectedConnection.id, u);
+        state.selectedConnection.username = u;
+        const idx = state.connections.findIndex(c => c.id === state.selectedConnection.id);
+        if (idx >= 0) {
+            state.connections[idx].username = u;
+        }
+        const detailUsername = document.getElementById('detail-username');
+        if (detailUsername) {
+            detailUsername.textContent = u || '(macOS login name)';
+        }
+        hideSSHUserModal();
+        showToast('SSH username saved', 'success');
+    } catch (e) {
+        showToast(e?.message || String(e), 'error');
+    }
+}
+
+function showInstallSSHPubkeyModal() {
+    if (!state.selectedConnection || !isLinuxConnection(state.selectedConnection)) return;
+    hideOverflowMenu();
+    if (elements.sshPubkeyUsername) {
+        elements.sshPubkeyUsername.value = state.selectedConnection.username || '';
+    }
+    if (elements.sshPubkeyInput) {
+        elements.sshPubkeyInput.value = '';
+    }
+    if (elements.sshPubkeyModal) {
+        elements.sshPubkeyModal.classList.remove('hidden');
+    }
+}
+
+function hideInstallSSHPubkeyModal() {
+    if (elements.sshPubkeyModal) {
+        elements.sshPubkeyModal.classList.add('hidden');
+    }
+}
+
+async function executeInstallSSHPubkey() {
+    if (!state.selectedConnection) return;
+    const username = elements.sshPubkeyUsername?.value?.trim() ?? '';
+    const publicKey = elements.sshPubkeyInput?.value ?? '';
+    if (!username) {
+        showToast('Enter the Linux username on the VM', 'error');
+        return;
+    }
+    if (!publicKey.trim()) {
+        showToast('Paste your SSH public key', 'error');
+        return;
+    }
+    hideInstallSSHPubkeyModal();
+    showLoadingModal('Installing SSH public key on the VM...');
+    try {
+        const result = await window.go.main.App.InstallSSHPublicKeyOnInstance(
+            state.selectedConnection.id,
+            username,
+            publicKey
+        );
+        hideLoadingModal();
+        if (result.success) {
+            showSSHKeyResultModal(result, 'install');
+            try {
+                await window.go.main.App.SetConnectionUsername(state.selectedConnection.id, username);
+                state.selectedConnection.username = username;
+                const idx = state.connections.findIndex(c => c.id === state.selectedConnection.id);
+                if (idx >= 0) {
+                    state.connections[idx].username = username;
+                }
+                const detailUsername = document.getElementById('detail-username');
+                if (detailUsername) {
+                    detailUsername.textContent = username || '(macOS login name)';
+                }
+            } catch (e) {
+                showToast('Key installed on the VM, but saving the username on this connection failed: ' + (e?.message || String(e)), 'error');
+            }
+        } else {
+            showToast(result.error || 'Could not install public key', 'error');
+        }
+    } catch (e) {
+        hideLoadingModal();
+        showToast(e?.message || String(e), 'error');
+    }
+}
+
+function showGenerateSSHKeyModal() {
+    if (!state.selectedConnection || !isLinuxConnection(state.selectedConnection)) return;
+    hideOverflowMenu();
+    if (elements.sshGenerateKeyUsername) {
+        elements.sshGenerateKeyUsername.value = state.selectedConnection.username || '';
+    }
+    if (elements.sshGenerateKeyModal) {
+        elements.sshGenerateKeyModal.classList.remove('hidden');
+    }
+}
+
+function hideGenerateSSHKeyModal() {
+    if (elements.sshGenerateKeyModal) {
+        elements.sshGenerateKeyModal.classList.add('hidden');
+    }
+}
+
+async function executeGenerateSSHKeyPair() {
+    if (!state.selectedConnection) return;
+    const username = elements.sshGenerateKeyUsername?.value?.trim() ?? '';
+    if (!username) {
+        showToast('Enter the Linux username on the VM', 'error');
+        return;
+    }
+    hideGenerateSSHKeyModal();
+    showLoadingModal('Generating SSH key pair and installing public key...');
+    try {
+        const result = await window.go.main.App.GenerateInstallSSHKeyPair(
+            state.selectedConnection.id,
+            username
+        );
+        hideLoadingModal();
+        if (result.success) {
+            showSSHKeyResultModal(result, 'generate');
+            const privPath = result.privateKeyPath || '';
+            state.selectedConnection.sshIdentityPath = privPath;
+            const connIdx = state.connections.findIndex(c => c.id === state.selectedConnection.id);
+            if (connIdx >= 0) {
+                state.connections[connIdx].sshIdentityPath = privPath;
+            }
+            const sshIdEl = document.getElementById('detail-ssh-identity');
+            if (sshIdEl) {
+                sshIdEl.textContent = privPath || 'Default (~/.ssh / ssh-agent)';
+                sshIdEl.title = privPath;
+            }
+            try {
+                await window.go.main.App.SetConnectionUsername(state.selectedConnection.id, username);
+                state.selectedConnection.username = username;
+                const idx = state.connections.findIndex(c => c.id === state.selectedConnection.id);
+                if (idx >= 0) {
+                    state.connections[idx].username = username;
+                }
+                const detailUsername = document.getElementById('detail-username');
+                if (detailUsername) {
+                    detailUsername.textContent = username || '(macOS login name)';
+                }
+            } catch (e) {
+                showToast('Keys created, but saving the username on this connection failed: ' + (e?.message || String(e)), 'error');
+            }
+        } else {
+            showToast(result.error || 'Could not generate or install key', 'error');
+        }
+    } catch (e) {
+        hideLoadingModal();
+        showToast(e?.message || String(e), 'error');
+    }
+}
+
+function showSSHKeyResultModal(result, mode) {
+    const isGen = mode === 'generate';
+    if (elements.sshKeyResultTitle) {
+        elements.sshKeyResultTitle.textContent = isGen
+            ? 'SSH key pair created'
+            : 'SSH public key installed';
+    }
+    if (elements.sshKeyResultIntro) {
+        elements.sshKeyResultIntro.textContent = isGen
+            ? 'Use the private key file when connecting over SSH (for example with ssh -i). The public key was added to the VM metadata.'
+            : 'The public key was added to this VM’s ssh-keys metadata for the user below.';
+    }
+    const user = result.linuxUsername || '';
+    if (elements.sshKeyResultUsername) {
+        elements.sshKeyResultUsername.textContent = user || '—';
+    }
+    if (elements.sshKeyResultUserRow) {
+        elements.sshKeyResultUserRow.classList.toggle('hidden', !user);
+    }
+    const line = result.publicKeyLine || '';
+    if (elements.sshKeyResultPubline) {
+        elements.sshKeyResultPubline.textContent = line;
+    }
+    if (elements.sshKeyResultPublineWrap) {
+        elements.sshKeyResultPublineWrap.classList.toggle('hidden', !line);
+    }
+    const priv = result.privateKeyPath || '';
+    const pubPath = result.publicKeyPath || '';
+    if (elements.sshKeyResultPrivpath) {
+        elements.sshKeyResultPrivpath.textContent = priv || '—';
+    }
+    if (elements.sshKeyResultPubpath) {
+        elements.sshKeyResultPubpath.textContent = pubPath || '—';
+    }
+    if (elements.sshKeyResultPrivpathRow) {
+        elements.sshKeyResultPrivpathRow.classList.toggle('hidden', !priv);
+    }
+    if (elements.sshKeyResultPubpathRow) {
+        elements.sshKeyResultPubpathRow.classList.toggle('hidden', !pubPath);
+    }
+    if (elements.sshKeyResultWarning) {
+        elements.sshKeyResultWarning.classList.toggle('hidden', !isGen);
+    }
+    if (elements.sshKeyResultModal) {
+        elements.sshKeyResultModal.classList.remove('hidden');
+    }
+}
+
+function hideSSHKeyResultModal() {
+    if (elements.sshKeyResultModal) {
+        elements.sshKeyResultModal.classList.add('hidden');
+    }
+}
+
 function createWindowsAppBookmark() {
-    if (!state.selectedConnection || !state.windowsAppInstalled) return;
+    if (!state.selectedConnection || !state.windowsAppInstalled || isLinuxConnection(state.selectedConnection)) return;
     hideOverflowMenu();
     showBookmarkModal();
 }
@@ -1238,11 +1671,16 @@ function togglePasswordVisibility() {
 }
 
 async function generateWindowsPassword() {
+    if (!state.selectedConnection || isLinuxConnection(state.selectedConnection)) {
+        return;
+    }
     showPasswordModal();
 }
 
 async function executePasswordGeneration() {
-    if (!state.selectedConnection) return;
+    if (!state.selectedConnection || isLinuxConnection(state.selectedConnection)) {
+        return;
+    }
     
     const username = elements.passwordUsername.value.trim() || 'Administrator';
     const saveToKeychain = elements.passwordSaveKeychain.checked;
@@ -1338,42 +1776,88 @@ function showView(view) {
 }
 
 function updateButtons() {
-    // Open Windows App button
-    elements.openWindowsAppBtn.disabled = !state.windowsAppInstalled;
-    elements.openWindowsAppBtn.classList.toggle('hidden', !state.windowsAppInstalled);
-    elements.openWindowsAppBtn.title = state.windowsAppInstalled ? 'Open Windows App' : 'Windows App not installed';
-    
     // Global tunnel buttons
     const hasActiveTunnels = state.tunnels.some(t => t.status === 'running' || t.status === 'starting');
     elements.stopAllBtn.disabled = !hasActiveTunnels;
     
-    // Details view buttons
+    // Details view buttons (Windows vs Linux — only show relevant actions)
     if (state.selectedConnection) {
-        const activeTunnel = getActiveConnectionTunnel(state.selectedConnection);
+        const conn = state.selectedConnection;
+        const linux = isLinuxConnection(conn);
+        const activeTunnel = getActiveConnectionTunnel(conn);
         const hasActive = activeTunnel != null;
         const isRunning = activeTunnel && activeTunnel.status === 'running';
-        
+
         elements.startTunnelBtn.disabled = state.isStartingTunnel || hasActive;
-        elements.connectFreeRDPBtn.disabled = !state.freeRDPInstalled || state.isStartingTunnel || (hasActive && !isRunning);
-        elements.connectFreeRDPBtn.classList.toggle('hidden', !state.freeRDPInstalled);
+
+        const isWindowsConn = !linux;
+        const hasWindowsRemoteUi = state.freeRDPInstalled || state.windowsAppInstalled;
+        const showWindowsActions = isWindowsConn && hasWindowsRemoteUi;
+        if (elements.detailActionsWindows) {
+            elements.detailActionsWindows.classList.toggle('hidden', !showWindowsActions);
+        }
+        if (elements.connectFreeRDPBtn) {
+            elements.connectFreeRDPBtn.classList.toggle('hidden', !state.freeRDPInstalled);
+        }
+        const showFreeRdp = isWindowsConn && state.freeRDPInstalled;
+        elements.connectFreeRDPBtn.disabled =
+            !showFreeRdp || state.isStartingTunnel || (hasActive && !isRunning);
+
+        if (elements.openWindowsAppBtn) {
+            elements.openWindowsAppBtn.classList.toggle('hidden', !state.windowsAppInstalled);
+            elements.openWindowsAppBtn.disabled = !state.windowsAppInstalled;
+            elements.openWindowsAppBtn.title = state.windowsAppInstalled
+                ? 'Open Windows App'
+                : 'Windows App not installed';
+        }
+
+        if (elements.detailActionsLinux) {
+            elements.detailActionsLinux.classList.toggle('hidden', !linux);
+        }
+        if (elements.openSshBtn) {
+            elements.openSshBtn.disabled =
+                !linux || state.isStartingTunnel || (hasActive && !isRunning);
+        }
+
         elements.stopTunnelBtn.disabled = !hasActive;
-        elements.copyAddressBtn.disabled = false; // Always enabled - port is fixed
-        
-        // Menu items
-        elements.menuCreateBookmark.disabled = !state.windowsAppInstalled;
-        elements.menuCreateBookmark.classList.toggle('hidden', !state.windowsAppInstalled);
-    }
-    
-    // New connection form
-    const canSave = state.newConnection.project && state.newConnection.vm && state.newConnection.vm.isWindows;
-    elements.saveConnectionBtn.disabled = !canSave;
-    
-    // Update save button tooltip
-    if (state.newConnection.vm && !state.newConnection.vm.isWindows) {
-        elements.saveConnectionBtn.title = 'Only Windows VMs can be saved';
+        elements.copyAddressBtn.disabled = false;
+
+        if (elements.overflowMenuWindows) {
+            elements.overflowMenuWindows.classList.toggle('hidden', linux);
+        }
+        if (elements.overflowMenuLinux) {
+            elements.overflowMenuLinux.classList.toggle('hidden', !linux);
+        }
+        if (elements.menuCreateBookmark) {
+            elements.menuCreateBookmark.disabled = !state.windowsAppInstalled;
+            elements.menuCreateBookmark.classList.toggle('hidden', !state.windowsAppInstalled);
+        }
+        if (elements.menuGeneratePassword) {
+            elements.menuGeneratePassword.classList.remove('hidden');
+        }
+        if (elements.menuSetSSHUser) {
+            elements.menuSetSSHUser.classList.remove('hidden');
+        }
     } else {
-        elements.saveConnectionBtn.title = '';
+        if (elements.detailActionsWindows) {
+            elements.detailActionsWindows.classList.add('hidden');
+        }
+        if (elements.detailActionsLinux) {
+            elements.detailActionsLinux.classList.add('hidden');
+        }
+        if (elements.overflowMenuWindows) {
+            elements.overflowMenuWindows.classList.remove('hidden');
+        }
+        if (elements.overflowMenuLinux) {
+            elements.overflowMenuLinux.classList.add('hidden');
+        }
     }
+
+    // New connection form
+    const vm = state.newConnection.vm;
+    const canSave = !!(state.newConnection.project && vm);
+    elements.saveConnectionBtn.disabled = !canSave;
+    elements.saveConnectionBtn.title = '';
 }
 
 function updateLogsUI(tunnel) {
@@ -1433,15 +1917,34 @@ function setupEventListeners() {
     elements.openWindowsAppBtn.addEventListener('click', openWindowsApp);
     
     // Connections panel
+    let connectionsSearchDebounce;
+    if (elements.connectionsSearch) {
+        elements.connectionsSearch.addEventListener('input', () => {
+            clearTimeout(connectionsSearchDebounce);
+            connectionsSearchDebounce = setTimeout(() => renderConnectionsList(), 200);
+        });
+    }
     elements.newConnectionBtn.addEventListener('click', showNewConnectionForm);
     
     // Details view
     elements.menuBtn.addEventListener('click', toggleOverflowMenu);
     elements.menuCreateBookmark.addEventListener('click', createWindowsAppBookmark);
     elements.menuGeneratePassword.addEventListener('click', generateWindowsPassword);
+    if (elements.menuSetSSHUser) {
+        elements.menuSetSSHUser.addEventListener('click', showSSHUserModal);
+    }
+    if (elements.menuInstallSSHPubkey) {
+        elements.menuInstallSSHPubkey.addEventListener('click', showInstallSSHPubkeyModal);
+    }
+    if (elements.menuGenerateSSHKey) {
+        elements.menuGenerateSSHKey.addEventListener('click', showGenerateSSHKeyModal);
+    }
     elements.menuDeleteConnection.addEventListener('click', deleteConnection);
     elements.startTunnelBtn.addEventListener('click', startTunnel);
     elements.connectFreeRDPBtn.addEventListener('click', connectWithFreeRDP);
+    if (elements.openSshBtn) {
+        elements.openSshBtn.addEventListener('click', launchSSHSession);
+    }
     elements.stopTunnelBtn.addEventListener('click', stopTunnel);
     elements.copyAddressBtn.addEventListener('click', copyAddress);
     elements.copyLogsBtn.addEventListener('click', copyLogs);
@@ -1479,6 +1982,67 @@ function setupEventListeners() {
     });
     
     // Password modal events
+    if (elements.sshUserModalClose) {
+        elements.sshUserModalClose.addEventListener('click', hideSSHUserModal);
+    }
+    if (elements.sshUserCancelBtn) {
+        elements.sshUserCancelBtn.addEventListener('click', hideSSHUserModal);
+    }
+    if (elements.sshUserSaveBtn) {
+        elements.sshUserSaveBtn.addEventListener('click', saveSSHUsernameFromModal);
+    }
+    if (elements.sshUserModal) {
+        const sshBackdrop = elements.sshUserModal.querySelector('.modal-backdrop');
+        if (sshBackdrop) {
+            sshBackdrop.addEventListener('click', hideSSHUserModal);
+        }
+    }
+
+    if (elements.sshPubkeyModalClose) {
+        elements.sshPubkeyModalClose.addEventListener('click', hideInstallSSHPubkeyModal);
+    }
+    if (elements.sshPubkeyCancelBtn) {
+        elements.sshPubkeyCancelBtn.addEventListener('click', hideInstallSSHPubkeyModal);
+    }
+    if (elements.sshPubkeyInstallBtn) {
+        elements.sshPubkeyInstallBtn.addEventListener('click', executeInstallSSHPubkey);
+    }
+    if (elements.sshPubkeyModal) {
+        const b = elements.sshPubkeyModal.querySelector('.modal-backdrop');
+        if (b) {
+            b.addEventListener('click', hideInstallSSHPubkeyModal);
+        }
+    }
+
+    if (elements.sshGenerateKeyModalClose) {
+        elements.sshGenerateKeyModalClose.addEventListener('click', hideGenerateSSHKeyModal);
+    }
+    if (elements.sshGenerateKeyCancelBtn) {
+        elements.sshGenerateKeyCancelBtn.addEventListener('click', hideGenerateSSHKeyModal);
+    }
+    if (elements.sshGenerateKeyRunBtn) {
+        elements.sshGenerateKeyRunBtn.addEventListener('click', executeGenerateSSHKeyPair);
+    }
+    if (elements.sshGenerateKeyModal) {
+        const b = elements.sshGenerateKeyModal.querySelector('.modal-backdrop');
+        if (b) {
+            b.addEventListener('click', hideGenerateSSHKeyModal);
+        }
+    }
+
+    if (elements.sshKeyResultModalClose) {
+        elements.sshKeyResultModalClose.addEventListener('click', hideSSHKeyResultModal);
+    }
+    if (elements.sshKeyResultDoneBtn) {
+        elements.sshKeyResultDoneBtn.addEventListener('click', hideSSHKeyResultModal);
+    }
+    if (elements.sshKeyResultModal) {
+        const b = elements.sshKeyResultModal.querySelector('.modal-backdrop');
+        if (b) {
+            b.addEventListener('click', hideSSHKeyResultModal);
+        }
+    }
+
     elements.passwordModalClose.addEventListener('click', hidePasswordModal);
     elements.passwordCancelBtn.addEventListener('click', hidePasswordModal);
     elements.passwordGenerateBtn.addEventListener('click', executePasswordGeneration);

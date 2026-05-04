@@ -282,8 +282,24 @@ html, body {
     min-width: 0;
 }
 
+.panel-content-connections {
+    min-height: 0;
+}
+
+.connections-search-wrap {
+    flex-shrink: 0;
+    padding: 8px 8px 0;
+}
+
+.connections-search-input {
+    width: 100%;
+    font-size: 12px;
+    padding: 6px 10px;
+}
+
 .connections-list {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 8px;
 }
@@ -315,12 +331,45 @@ html, body {
 }
 
 .connection-item-name {
+    display: flex;
+    align-items: center;
     font-weight: 500;
     color: var(--text-primary);
     margin-bottom: 4px;
+    min-width: 0;
     white-space: nowrap;
+}
+
+.connection-item-title {
     overflow: hidden;
     text-overflow: ellipsis;
+    min-width: 0;
+    flex: 1;
+}
+
+.connection-item-os {
+    flex-shrink: 0;
+    margin-right: 4px;
+    font-size: 14px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+}
+
+.connection-item-os .os-icon-svg {
+    display: block;
+}
+
+.connection-item-os-emoji {
+    font-size: 14px;
+}
+
+.connection-item-os-windows .os-icon-windows {
+    color: #00adef;
+}
+
+.connection-item.selected .connection-item-os-windows .os-icon-windows {
+    color: rgba(255, 255, 255, 0.95);
 }
 
 .connection-item-details {
@@ -446,8 +495,22 @@ html, body {
 /* Primary Actions */
 .primary-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     margin-bottom: 16px;
+}
+
+/* Collapse wrapper so only one platform’s connect buttons participate in the flex row */
+.detail-platform-actions {
+    display: contents;
+}
+
+.detail-platform-actions.hidden {
+    display: none !important;
+}
+
+.overflow-menu-platform.hidden {
+    display: none !important;
 }
 
 /* Connection Tunnels */
@@ -758,6 +821,10 @@ html, body {
 }
 
 .selection-list .list-item-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 4px;
     font-weight: 500;
     color: var(--text-primary);
     font-size: 13px;
@@ -820,18 +887,31 @@ html, body {
     margin-right: 4px;
 }
 
-.list-item.os-linux {
-    opacity: 0.6;
+.os-icon-svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
 }
 
-.list-item.os-linux:hover {
-    opacity: 0.8;
+.os-icon-windows {
+    color: #00adef;
 }
 
-.list-item.os-linux .list-item-subtitle::after {
-    content: ' (Linux - not supported)';
-    color: var(--text-muted);
-    font-style: italic;
+.selection-list .list-item.selected .os-icon-windows {
+    color: rgba(255, 255, 255, 0.95);
+}
+
+.os-icon-windows-wrap,
+.os-icon-emoji-wrap {
+    display: inline-flex;
+    align-items: center;
+    margin-right: 4px;
+    line-height: 1;
+}
+
+.os-icon-emoji-wrap {
+    font-size: 14px;
 }
 
 /* Selection Summary */
@@ -1405,6 +1485,35 @@ html, body {
     color: var(--text-secondary);
     font-size: 13px;
     margin-bottom: 16px;
+}
+
+.ssh-pubkey-textarea {
+    min-height: 120px;
+    resize: vertical;
+    font-family: 'SF Mono', Monaco, monospace;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.ssh-key-pre {
+    margin: 0 0 8px 0;
+    padding: 10px 12px;
+    background: var(--bg-tertiary);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 160px;
+    overflow: auto;
+}
+
+.ssh-path-value {
+    word-break: break-all;
+}
+
+#ssh-key-result-modal .hidden {
+    display: none !important;
 }
 
 .bookmark-address-info {

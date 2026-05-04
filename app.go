@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"io"
 	"math"
 	"math/big"
@@ -85,9 +86,13 @@ type Favorite struct {
 	Zone         string `json:"zone"`
 	RemotePort   int    `json:"remotePort"`
 	LocalPort    int    `json:"localPort"` // Fixed local port for this connection
-	CreatedAt    string `json:"createdAt"`
-	// Windows credentials
-	Username         string `json:"username,omitempty"`
+	CreatedAt string `json:"createdAt"`
+	// Platform is "windows" (RDP) or "linux" (SSH). Empty in JSON triggers load-time migration from remotePort.
+	Platform string `json:"platform,omitempty"`
+	// Windows credentials / Linux SSH username
+	Username string `json:"username,omitempty"`
+	// SSHIdentityPath is an optional path to a private key file used for ssh -i (e.g. app-generated Ed25519).
+	SSHIdentityPath string `json:"sshIdentityPath,omitempty"`
 	HasBookmark      bool   `json:"hasBookmark"`
 	BookmarkHasCreds bool   `json:"bookmarkHasCreds"` // true if bookmark was created with username/password
 }
@@ -279,6 +284,21 @@ func (a *App) loadConfig() error {
 		config.Favorites = []Favorite{}
 	}
 
+	// Migrate favorites saved before `platform` existed.
+	for i := range config.Favorites {
+		f := &config.Favorites[i]
+		if f.Platform != "windows" && f.Platform != "linux" {
+			if f.RemotePort == 22 {
+				f.Platform = "linux"
+			} else {
+				if f.RemotePort == 0 {
+					f.RemotePort = 3389
+				}
+				f.Platform = "windows"
+			}
+		}
+	}
+
 	a.config = &config
 	return nil
 }
@@ -423,8 +443,12 @@ func (a *App) GetFavorites() []Favorite {
 	return favorites
 }
 
-// AddFavorite adds a new favorite connection
-func (a *App) AddFavorite(displayName, projectID, projectName, instanceName, zone string, remotePort, preferredLocalPort int) (*Favorite, error) {
+// AddFavorite adds a new favorite connection. platform is "windows" or "linux"; username is optional (SSH user or Windows account).
+func (a *App) AddFavorite(displayName, projectID, projectName, instanceName, zone string, remotePort, preferredLocalPort int, platform, username string) (*Favorite, error) {
+	if platform != "linux" && platform != "windows" {
+		platform = "windows"
+	}
+	username = strings.TrimSpace(username)
 	// Get a free port first (before locking config)
 	localPort, err := a.GetFreePort()
 	if err != nil {
@@ -471,6 +495,8 @@ func (a *App) AddFavorite(displayName, projectID, projectName, instanceName, zon
 		RemotePort:   remotePort,
 		LocalPort:    localPort,
 		CreatedAt:    time.Now().Format(time.RFC3339),
+		Platform:     platform,
+		Username:     username,
 	}
 
 	a.config.Favorites = append(a.config.Favorites, favorite)
@@ -586,6 +612,70 @@ func (a *App) UpdateFavorite(favoriteID, displayName string, remotePort int) err
 	}
 
 	// Save config
+	a.configMu.Unlock()
+	err := a.saveConfig()
+	a.configMu.Lock()
+
+	return err
+}
+
+// SetConnectionUsername updates the stored username (Windows account or SSH user).
+func (a *App) SetConnectionUsername(connectionID, username string) error {
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+
+	if a.config == nil || a.config.Favorites == nil {
+		return fmt.Errorf("favorite not found")
+	}
+
+	username = strings.TrimSpace(username)
+	found := false
+	for i := range a.config.Favorites {
+		if a.config.Favorites[i].ID == connectionID {
+			a.config.Favorites[i].Username = username
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return fmt.Errorf("favorite not found")
+	}
+
+	a.configMu.Unlock()
+	err := a.saveConfig()
+	a.configMu.Lock()
+
+	return err
+}
+
+// SetConnectionSSHIdentity stores the path to an SSH private key for this connection (Linux only).
+// Pass an empty string to clear. Used when building the ssh command for Terminal so ssh can use ssh -i with app-generated keys.
+func (a *App) SetConnectionSSHIdentity(connectionID, identityPath string) error {
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+
+	if a.config == nil || a.config.Favorites == nil {
+		return fmt.Errorf("favorite not found")
+	}
+
+	identityPath = strings.TrimSpace(identityPath)
+	found := false
+	for i := range a.config.Favorites {
+		if a.config.Favorites[i].ID == connectionID {
+			if a.config.Favorites[i].Platform != "linux" {
+				return fmt.Errorf("SSH identity applies to Linux connections only")
+			}
+			a.config.Favorites[i].SSHIdentityPath = identityPath
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return fmt.Errorf("favorite not found")
+	}
+
 	a.configMu.Unlock()
 	err := a.saveConfig()
 	a.configMu.Lock()
@@ -1576,6 +1666,13 @@ func (a *App) GenerateWindowsPassword(req WindowsPasswordRequest) WindowsPasswor
 		}
 	}
 
+	if conn.Platform == "linux" {
+		return WindowsPasswordResult{
+			Success: false,
+			Error:   "Windows password generation applies to Windows VMs only",
+		}
+	}
+
 	// Default username
 	username := req.Username
 	if username == "" {
@@ -1870,6 +1967,10 @@ func (a *App) LaunchFreeRDP(connectionID string) error {
 		return fmt.Errorf("connection not found")
 	}
 
+	if conn.Platform == "linux" {
+		return fmt.Errorf("FreeRDP applies to Windows connections only")
+	}
+
 	localPort := a.getRunningTunnelPort(conn.ProjectID, conn.InstanceName, conn.Zone)
 	if localPort == 0 {
 		return fmt.Errorf("tunnel is not running for this connection")
@@ -1979,6 +2080,64 @@ func (a *App) LaunchFreeRDP(connectionID string) error {
 	case <-time.After(800 * time.Millisecond):
 		return nil
 	}
+}
+
+func sshConnectionUser(conn *Favorite) string {
+	if u := strings.TrimSpace(conn.Username); u != "" {
+		return u
+	}
+	if u := os.Getenv("USER"); u != "" {
+		return u
+	}
+	return "root"
+}
+
+func applescriptEscapeDoubleQuoted(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	return s
+}
+
+// GetSSHCommand returns an ssh command line for the active IAP tunnel (Linux connections only).
+func (a *App) GetSSHCommand(connectionID string) (string, error) {
+	a.configMu.RLock()
+	var conn *Favorite
+	for i := range a.config.Favorites {
+		if a.config.Favorites[i].ID == connectionID {
+			conn = &a.config.Favorites[i]
+			break
+		}
+	}
+	a.configMu.RUnlock()
+	if conn == nil {
+		return "", fmt.Errorf("connection not found")
+	}
+	if conn.Platform != "linux" {
+		return "", fmt.Errorf("SSH applies to Linux connections only")
+	}
+	localPort := a.getRunningTunnelPort(conn.ProjectID, conn.InstanceName, conn.Zone)
+	if localPort == 0 {
+		return "", fmt.Errorf("tunnel is not running — start the tunnel first")
+	}
+	user := sshConnectionUser(conn)
+	cmd := fmt.Sprintf("ssh -p %d -o StrictHostKeyChecking=accept-new", localPort)
+	if p := strings.TrimSpace(conn.SSHIdentityPath); p != "" {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			cmd += " -i " + strconv.Quote(p)
+		}
+	}
+	cmd += fmt.Sprintf(" %s@127.0.0.1", user)
+	return cmd, nil
+}
+
+// LaunchSSHInTerminal opens Terminal.app with ssh through the IAP tunnel.
+func (a *App) LaunchSSHInTerminal(connectionID string) error {
+	cmdLine, err := a.GetSSHCommand(connectionID)
+	if err != nil {
+		return err
+	}
+	applScript := fmt.Sprintf("tell application \"Terminal\"\n\tactivate\n\tdo script \"%s\"\nend tell", applescriptEscapeDoubleQuoted(cmdLine))
+	return exec.Command("osascript", "-e", applScript).Run()
 }
 
 // CheckFreeRDP checks if FreeRDP (sdl-freerdp) is installed
