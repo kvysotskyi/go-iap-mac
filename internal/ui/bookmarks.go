@@ -26,9 +26,8 @@ func (a *App) CreateWindowsAppBookmark(projectID, vmName, zone string, localPort
 		return BookmarkResult{Success: false, Error: st.Error}
 	}
 	bookmarkID := winapp.StableBookmarkID(projectID, vmName, zone)
-	friendlyName := fmt.Sprintf("IAP: %s (%s)", vmName, zone)
 	hostname := fmt.Sprintf("localhost:%d", localPort)
-	output, err := winapp.WriteBookmark(bookmarkID, hostname, friendlyName)
+	output, err := winapp.WriteBookmark(bookmarkID, hostname, vmName, projectID)
 	if err != nil {
 		return BookmarkResult{
 			Success:    false,

@@ -78,12 +78,12 @@ func StableBookmarkID(projectID, vmName, zone string) string {
 }
 
 // WriteBookmark creates or updates a bookmark (no credentials).
-func WriteBookmark(bookmarkID, hostname, friendlyName string) (string, error) {
+func WriteBookmark(bookmarkID, hostname, friendlyName, group string) (string, error) {
 	cmd := exec.Command(CLIPath,
 		"--script", "bookmark", "write", bookmarkID,
 		"--hostname", hostname,
 		"--friendlyname", friendlyName,
-		"--group", BookmarkGroup,
+		"--group", group,
 		"--fullscreen", "false",
 		"--autoreconnect", "true",
 	)
@@ -92,14 +92,14 @@ func WriteBookmark(bookmarkID, hostname, friendlyName string) (string, error) {
 }
 
 // WriteBookmarkWithCredentials creates or updates a bookmark including username/password.
-func WriteBookmarkWithCredentials(bookmarkID, hostname, friendlyName, username, password string) (string, error) {
+func WriteBookmarkWithCredentials(bookmarkID, hostname, friendlyName, group, username, password string) (string, error) {
 	cmd := exec.Command(CLIPath,
 		"--script", "bookmark", "write", bookmarkID,
 		"--hostname", hostname,
 		"--username", username,
 		"--password", password,
 		"--friendlyname", friendlyName,
-		"--group", BookmarkGroup,
+		"--group", group,
 	)
 	out, err := cmd.CombinedOutput()
 	return string(out), err

@@ -77,8 +77,9 @@ func (a *App) GenerateWindowsPassword(req WindowsPasswordRequest) WindowsPasswor
 
 	if req.UpdateBookmark {
 		status := a.CheckWindowsApp()
-		if status.Installed && conn.LocalPort > 0 {
-			bookmarkResult := a.createOrUpdateBookmarkWithCreds(conn, conn.LocalPort, username, password)
+		localPort := rdpLocalPort(conn)
+		if status.Installed && localPort > 0 {
+			bookmarkResult := a.createOrUpdateBookmarkWithCreds(conn, localPort, username, password)
 			if bookmarkResult.Success {
 				result.BookmarkUpdated = true
 				a.configMu.Lock()
@@ -98,11 +99,24 @@ func (a *App) GenerateWindowsPassword(req WindowsPasswordRequest) WindowsPasswor
 	return result
 }
 
+// rdpLocalPort returns the saved local port for the RDP mapping (remote 3389),
+// falling back to the first mapping if none is RDP-specific.
+func rdpLocalPort(conn *appconfig.Favorite) int {
+	for _, pm := range conn.PortMappings {
+		if pm.RemotePort == 3389 {
+			return pm.LocalPort
+		}
+	}
+	if len(conn.PortMappings) > 0 {
+		return conn.PortMappings[0].LocalPort
+	}
+	return 0
+}
+
 func (a *App) createOrUpdateBookmarkWithCreds(conn *appconfig.Favorite, localPort int, username, password string) BookmarkResult {
 	bookmarkID := conn.ID
-	friendlyName := fmt.Sprintf("IAP:%s/%s", conn.ProjectID, conn.InstanceName)
 	hostname := fmt.Sprintf("localhost:%d", localPort)
-	output, err := winapp.WriteBookmarkWithCredentials(bookmarkID, hostname, friendlyName, username, password)
+	output, err := winapp.WriteBookmarkWithCredentials(bookmarkID, hostname, conn.InstanceName, conn.ProjectID, username, password)
 	if err != nil {
 		return BookmarkResult{
 			Success:    false,
