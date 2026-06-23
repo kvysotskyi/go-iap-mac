@@ -16,6 +16,8 @@ type Tunnel struct {
 	Zone       string    `json:"zone"`
 	LocalPort  int       `json:"localPort"`
 	RemotePort int       `json:"remotePort"`
+	MappingID  string    `json:"mappingId,omitempty"`
+	Label      string    `json:"label,omitempty"`
 	Status     string    `json:"status"`
 	StartedAt  time.Time `json:"startedAt"`
 	Logs       []string  `json:"logs"`
@@ -35,6 +37,8 @@ type TunnelInfo struct {
 	Zone       string   `json:"zone"`
 	LocalPort  int      `json:"localPort"`
 	RemotePort int      `json:"remotePort"`
+	MappingID  string   `json:"mappingId,omitempty"`
+	Label      string   `json:"label,omitempty"`
 	Status     string   `json:"status"`
 	StartedAt  string   `json:"startedAt"`
 	Logs       []string `json:"logs"`
@@ -65,6 +69,8 @@ func (t *Tunnel) ToInfo() *TunnelInfo {
 		Zone:       t.Zone,
 		LocalPort:  t.LocalPort,
 		RemotePort: t.RemotePort,
+		MappingID:  t.MappingID,
+		Label:      t.Label,
 		Status:     t.Status,
 		StartedAt:  t.StartedAt.Format(time.RFC3339),
 		Logs:       logs,

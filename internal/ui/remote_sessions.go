@@ -25,13 +25,13 @@ func (a *App) LaunchFreeRDP(connectionID string) error {
 		return fmt.Errorf("FreeRDP applies to Windows connections only")
 	}
 
-	localPort := a.getRunningTunnelPort(conn.ProjectID, conn.InstanceName, conn.Zone)
+	localPort := a.getRunningTunnelPortFor(conn.ProjectID, conn.InstanceName, conn.Zone, 3389)
 	password, _ := a.GetPasswordFromKeychain(conn.ProjectID, conn.Zone, conn.InstanceName, conn.Username)
 
 	a.tunnelsMu.RLock()
 	var targetTunnel *Tunnel
 	for _, t := range a.tunnels {
-		if t.ProjectID == conn.ProjectID && t.VMName == conn.InstanceName && t.Zone == conn.Zone && t.Status == "running" {
+		if t.ProjectID == conn.ProjectID && t.VMName == conn.InstanceName && t.Zone == conn.Zone && t.RemotePort == 3389 && t.Status == "running" {
 			targetTunnel = t
 			break
 		}
@@ -87,7 +87,7 @@ func (a *App) GetSSHCommand(connectionID string) (string, error) {
 	if conn.Platform != "linux" {
 		return "", fmt.Errorf("SSH applies to Linux connections only")
 	}
-	localPort := a.getRunningTunnelPort(conn.ProjectID, conn.InstanceName, conn.Zone)
+	localPort := a.getRunningTunnelPortFor(conn.ProjectID, conn.InstanceName, conn.Zone, 22)
 	user := session.SSHConnectionUser(conn.Username)
 	return session.SSHCommandLine(localPort, conn.SSHIdentityPath, user)
 }
@@ -100,7 +100,7 @@ func (a *App) LaunchSSHInTerminal(connectionID string) error {
 	if conn.Platform != "linux" {
 		return fmt.Errorf("SSH applies to Linux connections only")
 	}
-	localPort := a.getRunningTunnelPort(conn.ProjectID, conn.InstanceName, conn.Zone)
+	localPort := a.getRunningTunnelPortFor(conn.ProjectID, conn.InstanceName, conn.Zone, 22)
 	tk, err := session.NewToolkit(conn.Platform)
 	if err != nil {
 		return err

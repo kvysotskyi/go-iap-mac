@@ -50,6 +50,48 @@ func MigrateFavoritesPlatform(c *Config) {
 	}
 }
 
+// DefaultMappingLabel returns a human-readable label for a well-known remote port.
+func DefaultMappingLabel(remotePort int) string {
+	switch remotePort {
+	case 3389:
+		return "RDP"
+	case 22:
+		return "SSH"
+	default:
+		return fmt.Sprintf("Port %d", remotePort)
+	}
+}
+
+// MigratePortMappings converts the old single-port Favorite fields into PortMappings.
+func MigratePortMappings(c *Config) {
+	if c == nil {
+		return
+	}
+	for i := range c.Favorites {
+		f := &c.Favorites[i]
+		if len(f.PortMappings) > 0 {
+			continue
+		}
+		remotePort := f.RemotePort
+		if remotePort == 0 {
+			if f.Platform == "linux" {
+				remotePort = 22
+			} else {
+				remotePort = 3389
+			}
+		}
+		f.PortMappings = []PortMapping{{
+			ID:         "default",
+			Label:      DefaultMappingLabel(remotePort),
+			RemotePort: remotePort,
+			LocalPort:  f.LocalPort,
+			IsDefault:  true,
+		}}
+		f.RemotePort = 0
+		f.LocalPort = 0
+	}
+}
+
 // Load reads and parses config from path. Missing file yields Empty() with nil error.
 func Load(path string) (*Config, error) {
 	if path == "" {
@@ -70,6 +112,7 @@ func Load(path string) (*Config, error) {
 		c.Favorites = []Favorite{}
 	}
 	MigrateFavoritesPlatform(&c)
+	MigratePortMappings(&c)
 	return &c, nil
 }
 

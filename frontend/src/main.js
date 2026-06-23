@@ -21,7 +21,9 @@ const state = {
     },
     isStartingTunnel: false,
     currentView: 'new', // 'new', 'details', 'empty'
-    pendingRestartNotification: false // Flag to show restart notification after password modal closes
+    pendingRestartNotification: false, // Flag to show restart notification after password modal closes
+    selectedTag: null,   // active tag filter (null = All)
+    allTags: []          // all unique tags across connections
 };
 
 // DOM Elements
@@ -59,11 +61,13 @@ const elements = {
     menuSetSSHUser: document.getElementById('menu-set-ssh-user'),
     menuInstallSSHPubkey: document.getElementById('menu-install-ssh-pubkey'),
     menuGenerateSSHKey: document.getElementById('menu-generate-ssh-key'),
+    menuManageTags: document.getElementById('menu-manage-tags'),
     menuDeleteConnection: document.getElementById('menu-delete-connection'),
     detailProject: document.getElementById('detail-project'),
     detailVm: document.getElementById('detail-vm'),
     detailZone: document.getElementById('detail-zone'),
     detailAddress: document.getElementById('detail-address'),
+    mappingsSection: document.getElementById('mappings-section'),
     startTunnelBtn: document.getElementById('start-tunnel-btn'),
     connectFreeRDPBtn: document.getElementById('connect-freerdp-btn'),
     openSshBtn: document.getElementById('open-ssh-btn'),
@@ -447,7 +451,6 @@ async function loadConnections() {
         const favorites = await window.go.ui.App.GetFavorites();
         state.connections = (favorites || []).map(f => {
             const platform = f.platform === 'linux' ? 'linux' : 'windows';
-            const defaultPort = platform === 'linux' ? 22 : 3389;
             return {
                 id: f.id,
                 name: f.displayName,
@@ -456,14 +459,16 @@ async function loadConnections() {
                 vmName: f.instanceName,
                 zone: f.zone,
                 platform,
-                remotePort: f.remotePort || defaultPort,
-                localPort: f.localPort || 0,
+                portMappings: (f.portMappings || []),
                 username: f.username || '',
                 hasBookmark: f.hasBookmark || false,
                 bookmarkHasCreds: f.bookmarkHasCreds || false,
-                sshIdentityPath: f.sshIdentityPath || ''
+                sshIdentityPath: f.sshIdentityPath || '',
+                tags: f.tags || []
             };
         });
+        state.allTags = await window.go.ui.App.GetTags().catch(() => []);
+        renderTagFilterBar();
         renderConnectionsList();
     } catch (error) {
         console.error('Failed to load connections:', error);
@@ -473,22 +478,143 @@ async function loadConnections() {
 
 function getFilteredConnections() {
     const q = (elements.connectionsSearch?.value || '').trim().toLowerCase();
-    if (!q) {
-        return state.connections;
+    let conns = state.connections;
+
+    if (state.selectedTag) {
+        conns = conns.filter(c => (c.tags || []).includes(state.selectedTag));
     }
-    return state.connections.filter((conn) => {
+
+    if (!q) return conns;
+
+    return conns.filter((conn) => {
         const hay = [
             conn.name,
             conn.vmName,
             conn.projectId,
             conn.projectName || '',
             conn.zone,
-            conn.platform || ''
+            conn.platform || '',
+            ...(conn.tags || [])
         ]
             .join(' ')
             .toLowerCase();
         return hay.includes(q);
     });
+}
+
+// ==================== Tag Filter Bar ====================
+
+function renderTagFilterBar() {
+    const bar = document.getElementById('tag-filter-bar');
+    if (!bar) return;
+
+    if (state.allTags.length === 0) {
+        bar.style.display = 'none';
+        return;
+    }
+
+    bar.style.display = 'flex';
+    const pills = ['All', ...state.allTags].map(tag => {
+        const active = tag === 'All' ? !state.selectedTag : state.selectedTag === tag;
+        return `<button class="tag-filter-pill ${active ? 'active' : ''}" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`;
+    }).join('');
+    bar.innerHTML = pills;
+
+    bar.querySelectorAll('.tag-filter-pill').forEach(pill => {
+        pill.addEventListener('click', () => {
+            const tag = pill.dataset.tag;
+            state.selectedTag = tag === 'All' ? null : tag;
+            renderTagFilterBar();
+            renderConnectionsList();
+        });
+    });
+}
+
+// ==================== Tags Modal ====================
+
+let tagsModalConnId = null;
+
+function showTagsModal(conn) {
+    tagsModalConnId = conn.id;
+    renderTagsModalContent(conn.tags || []);
+    const modal = document.getElementById('tags-modal');
+    if (modal) modal.classList.remove('hidden');
+    document.getElementById('tags-input')?.focus();
+}
+
+function hideTagsModal() {
+    document.getElementById('tags-modal')?.classList.add('hidden');
+    tagsModalConnId = null;
+}
+
+function renderTagsModalContent(currentTags) {
+    const currentEl = document.getElementById('tags-current');
+    const suggestEl = document.getElementById('tags-suggestions');
+    if (!currentEl) return;
+
+    currentEl.innerHTML = currentTags.length === 0
+        ? '<span class="tags-empty-hint">No tags yet</span>'
+        : currentTags.map(t =>
+            `<span class="tag-chip">
+                ${escapeHtml(t)}
+                <button class="tag-chip-remove" data-tag="${escapeHtml(t)}" title="Remove">×</button>
+            </span>`
+          ).join('');
+
+    currentEl.querySelectorAll('.tag-chip-remove').forEach(btn => {
+        btn.addEventListener('click', () => removeTagFromConn(btn.dataset.tag));
+    });
+
+    // Suggestions: existing tags not already on this connection
+    const suggestions = state.allTags.filter(t => !currentTags.includes(t));
+    if (suggestEl) {
+        suggestEl.innerHTML = suggestions.length === 0 ? '' :
+            '<div class="tags-suggestions-label">Existing tags</div>' +
+            suggestions.map(t =>
+                `<button class="tag-suggestion-pill" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</button>`
+            ).join('');
+
+        suggestEl.querySelectorAll('.tag-suggestion-pill').forEach(btn => {
+            btn.addEventListener('click', () => addTagToConn(btn.dataset.tag));
+        });
+    }
+}
+
+async function addTagToConn(tag) {
+    tag = tag.trim();
+    if (!tag || !tagsModalConnId) return;
+    const conn = state.connections.find(c => c.id === tagsModalConnId);
+    if (!conn) return;
+    const newTags = [...new Set([...(conn.tags || []), tag])];
+    try {
+        await window.go.ui.App.SetConnectionTags(tagsModalConnId, newTags);
+        conn.tags = newTags;
+        state.allTags = await window.go.ui.App.GetTags().catch(() => state.allTags);
+        renderTagsModalContent(newTags);
+        renderTagFilterBar();
+        renderConnectionsList();
+    } catch (e) {
+        showToast(e?.message || String(e), 'error');
+    }
+}
+
+async function removeTagFromConn(tag) {
+    if (!tagsModalConnId) return;
+    const conn = state.connections.find(c => c.id === tagsModalConnId);
+    if (!conn) return;
+    const newTags = (conn.tags || []).filter(t => t !== tag);
+    try {
+        await window.go.ui.App.SetConnectionTags(tagsModalConnId, newTags);
+        conn.tags = newTags;
+        state.allTags = await window.go.ui.App.GetTags().catch(() => state.allTags);
+        // If we're filtering by this tag and the connection no longer has it, clear filter
+        if (state.selectedTag === tag && newTags.length === 0) state.selectedTag = null;
+        renderTagsModalContent(newTags);
+        renderTagFilterBar();
+        renderConnectionsList();
+    } catch (e) {
+        showToast(e?.message || String(e), 'error');
+    }
 }
 
 function connectionProjectLabel(conn) {
@@ -540,6 +666,10 @@ function renderConnectionsList() {
             const osInner = linux ? '🐧' : WINDOWS_LOGO_SVG;
             const osExtraClass = linux ? 'connection-item-os-emoji' : 'connection-item-os-windows';
 
+            const tagBadges = (conn.tags || []).map(t =>
+                `<span class="conn-tag-badge">${escapeHtml(t)}</span>`
+            ).join('');
+
             return `
             <div class="connection-item ${isSelected ? 'selected' : ''}" data-connection-id="${conn.id}" title="${rowTitle}">
                 <div class="connection-item-name">
@@ -548,6 +678,7 @@ function renderConnectionsList() {
                     <span class="connection-item-title">${escapeHtml(conn.vmName)}</span>
                 </div>
                 <div class="connection-item-details">${escapeHtml(connectionProjectLabel(conn))}</div>
+                ${tagBadges ? `<div class="conn-tag-badges">${tagBadges}</div>` : ''}
             </div>
         `;
         })
@@ -572,8 +703,9 @@ function selectConnection(connectionId) {
     elements.detailVm.textContent = conn.vmName;
     elements.detailZone.textContent = conn.zone;
     
-    // Update fixed address (always show the connection's port)
-    elements.detailAddress.textContent = `localhost:${conn.localPort}`;
+    // Address row hidden — per-mapping addresses shown in mappings section
+    const addrRow = elements.detailAddress?.closest?.('.info-row');
+    if (addrRow) addrRow.classList.add('hidden');
     
     const detailPlatform = document.getElementById('detail-platform');
     if (detailPlatform) {
@@ -613,7 +745,8 @@ function selectConnection(connectionId) {
     
     // Update tunnel status (running/stopped)
     updateConnectionStatus();
-    
+    renderMappingsSection(conn);
+
     // Show details view
     showView('details');
     renderConnectionsList();
@@ -643,25 +776,34 @@ function updateBookmarkStatusDisplay(conn) {
 
 function getConnectionTunnels(conn) {
     if (!conn) return [];
-    return state.tunnels.filter(t => 
-        t.projectId === conn.projectId && 
-        t.vmName === conn.vmName && 
+    return state.tunnels.filter(t =>
+        t.projectId === conn.projectId &&
+        t.vmName === conn.vmName &&
         t.zone === conn.zone
     );
 }
 
 function getActiveConnectionTunnel(conn) {
     const tunnels = getConnectionTunnels(conn);
-    // Return the most recently started running tunnel
     const running = tunnels.filter(t => t.status === 'running');
     if (running.length > 0) {
         return running.sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt))[0];
     }
     const starting = tunnels.filter(t => t.status === 'starting');
-    if (starting.length > 0) {
-        return starting[0];
-    }
+    if (starting.length > 0) return starting[0];
     return null;
+}
+
+function getTunnelForMapping(conn, mappingId) {
+    if (!conn) return null;
+    const candidates = state.tunnels.filter(t =>
+        t.projectId === conn.projectId &&
+        t.vmName === conn.vmName &&
+        t.zone === conn.zone &&
+        (t.mappingId === mappingId || (!t.mappingId && conn.portMappings?.[0]?.id === mappingId))
+    );
+    const running = candidates.filter(t => t.status === 'running' || t.status === 'starting');
+    return running.sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt))[0] || null;
 }
 
 function updateConnectionStatus() {
@@ -994,9 +1136,10 @@ async function loadTunnels() {
     try {
         const tunnels = await window.go.ui.App.GetTunnels();
         state.tunnels = tunnels || [];
-        
+
         if (state.selectedConnection) {
             updateConnectionStatus();
+            renderMappingsSection(state.selectedConnection);
         }
         renderConnectionsList();
     } catch (error) {
@@ -1004,111 +1147,333 @@ async function loadTunnels() {
     }
 }
 
-async function startTunnel() {
-    if (!state.selectedConnection || state.isStartingTunnel) return;
-    
-    state.isStartingTunnel = true;
-    elements.startTunnelBtn.disabled = true;
-    elements.startTunnelBtn.textContent = 'Starting...';
-    
+async function startTunnelForMapping(connectionId, mappingId, btnEl) {
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Starting…'; }
     try {
-        // Use the connection's fixed port
-        const tunnel = await window.go.ui.App.StartTunnelForConnection(state.selectedConnection.id);
-        
+        const tunnel = await window.go.ui.App.StartTunnelForMapping(connectionId, mappingId);
         state.tunnels.unshift(tunnel);
         state.selectedTunnel = tunnel;
         updateConnectionStatus();
+        renderMappingsSection(state.selectedConnection);
         renderConnectionsList();
         showToast(`Tunnel started on port ${tunnel.localPort}`, 'success');
     } catch (error) {
-        const errorMsg = error?.message || String(error) || 'Unknown error';
-        showToast('Failed to start tunnel: ' + errorMsg, 'error');
-    } finally {
-        state.isStartingTunnel = false;
-        elements.startTunnelBtn.textContent = 'Start Tunnel';
-        updateButtons();
+        showToast('Failed to start tunnel: ' + (error?.message || String(error)), 'error');
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Start'; }
     }
 }
 
-async function connectWithFreeRDP() {
-    if (!state.selectedConnection || state.isStartingTunnel || isLinuxConnection(state.selectedConnection)) {
-        return;
+async function stopTunnelById(tunnelId, btnEl) {
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Stopping…'; }
+    try {
+        await window.go.ui.App.StopTunnel(tunnelId);
+        const idx = state.tunnels.findIndex(t => t.id === tunnelId);
+        if (idx >= 0) state.tunnels[idx].status = 'stopped';
+        updateConnectionStatus();
+        renderMappingsSection(state.selectedConnection);
+        renderConnectionsList();
+        showToast('Tunnel stopped', 'success');
+    } catch (error) {
+        showToast('Failed to stop tunnel: ' + (error?.message || String(error)), 'error');
     }
+    updateButtons();
+}
 
-    const activeTunnel = getActiveConnectionTunnel(state.selectedConnection);
-    
-    // If tunnel is already running, just launch FreeRDP
+async function startAllTunnelsForConnection() {
+    if (!state.selectedConnection) return;
+    try {
+        const results = await window.go.ui.App.StartAllTunnelsForConnection(state.selectedConnection.id);
+        for (const t of (results || [])) {
+            state.tunnels.unshift(t);
+        }
+        updateConnectionStatus();
+        renderMappingsSection(state.selectedConnection);
+        renderConnectionsList();
+        showToast(`Started ${(results || []).length} tunnel(s)`, 'success');
+    } catch (error) {
+        showToast('Failed to start tunnels: ' + (error?.message || String(error)), 'error');
+    }
+    updateButtons();
+}
+
+async function connectWithFreeRDP() {
+    if (!state.selectedConnection || isLinuxConnection(state.selectedConnection)) return;
+
+    const rdpMapping = state.selectedConnection.portMappings?.find(m => m.remotePort === 3389);
+    if (!rdpMapping) { showToast('No RDP tunnel configured', 'error'); return; }
+
+    const activeTunnel = getTunnelForMapping(state.selectedConnection, rdpMapping.id);
     if (activeTunnel && activeTunnel.status === 'running') {
         try {
             await window.go.ui.App.LaunchFreeRDP(state.selectedConnection.id);
-            showToast('Launching FreeRDP...', 'info');
+            showToast('Launching FreeRDP…', 'info');
         } catch (error) {
             showToast('Failed to launch FreeRDP: ' + error.message, 'error');
-            // If FreeRDP fails to start, we should stop the tunnel as well
-            await stopTunnel();
         }
         return;
     }
 
-    // Otherwise start tunnel first, then launch
-    state.isStartingTunnel = true;
-    elements.connectFreeRDPBtn.disabled = true;
-    elements.connectFreeRDPBtn.textContent = 'Connecting...';
-
     try {
-        const tunnel = await window.go.ui.App.StartTunnelForConnection(state.selectedConnection.id);
+        const tunnel = await window.go.ui.App.StartTunnelForMapping(state.selectedConnection.id, rdpMapping.id);
         state.tunnels.unshift(tunnel);
         state.selectedTunnel = tunnel;
         updateConnectionStatus();
+        renderMappingsSection(state.selectedConnection);
         renderConnectionsList();
         showToast(`Tunnel started on port ${tunnel.localPort}`, 'success');
-
-        // Wait a moment for tunnel to be ready
         setTimeout(async () => {
             try {
                 await window.go.ui.App.LaunchFreeRDP(state.selectedConnection.id);
-                showToast('Launching FreeRDP...', 'info');
+                showToast('Launching FreeRDP…', 'info');
             } catch (rdpError) {
                 showToast('Failed to launch FreeRDP: ' + rdpError.message, 'error');
-                // CLOSE TUNNEL if FreeRDP fails
-                await stopTunnel();
+                await stopTunnelById(tunnel.id);
             }
         }, 500);
     } catch (error) {
-        const errorMsg = error?.message || String(error) || 'Unknown error';
-        showToast('Failed to start tunnel: ' + errorMsg, 'error');
-    } finally {
-        state.isStartingTunnel = false;
-        elements.connectFreeRDPBtn.textContent = 'Connect (FreeRDP)';
-        updateButtons();
+        showToast('Failed to start tunnel: ' + (error?.message || String(error)), 'error');
     }
 }
 
 async function stopTunnel() {
     if (!state.selectedConnection) return;
-    
     const activeTunnel = getActiveConnectionTunnel(state.selectedConnection);
     if (!activeTunnel) return;
-    
-    elements.stopTunnelBtn.disabled = true;
-    elements.stopTunnelBtn.textContent = 'Stopping...';
-    
-    try {
-        await window.go.ui.App.StopTunnel(activeTunnel.id);
-        
-        const idx = state.tunnels.findIndex(t => t.id === activeTunnel.id);
-        if (idx >= 0) {
-            state.tunnels[idx].status = 'stopped';
+    await stopTunnelById(activeTunnel.id);
+}
+
+// ==================== Mappings UI ====================
+
+function renderMappingsSection(conn) {
+    const container = elements.mappingsSection;
+    if (!container || !conn) return;
+
+    const linux = isLinuxConnection(conn);
+    const mappings = conn.portMappings || [];
+
+    const headerHtml = `
+        <div class="mappings-header">
+            <span class="mappings-title">Tunnels</span>
+            <div class="mappings-header-actions">
+                <button class="btn btn-small btn-primary" data-action="start-all">Start all</button>
+                <button class="btn btn-small btn-danger-outline" data-action="stop-all-conn">Stop all</button>
+            </div>
+        </div>`;
+
+    const mappingCards = mappings.map(pm => {
+        const tunnel = getTunnelForMapping(conn, pm.id);
+        const status = tunnel?.status || 'stopped';
+        const isRunning = status === 'running';
+        const isStarting = status === 'starting';
+        const isActive = isRunning || isStarting;
+        const addr = `localhost:${pm.localPort}`;
+        const statusClass = isRunning ? 'running' : isStarting ? 'starting' : '';
+        const statusLabel = isRunning ? 'Running' : isStarting ? 'Starting…' : 'Stopped';
+        const tunnelId = tunnel?.id || '';
+        const hasLogs = (tunnel?.logs?.length ?? 0) > 0;
+
+        let specificActions = '';
+        if (pm.remotePort === 3389 && !linux) {
+            const winAppBtn = state.windowsAppInstalled
+                ? `<button class="btn btn-small btn-primary" data-action="open-windows-app">Open Windows App</button>`
+                : '';
+            const frdpBtn = state.freeRDPInstalled
+                ? `<button class="btn btn-small" ${!isRunning ? 'disabled' : ''} data-action="connect-freerdp">FreeRDP</button>`
+                : '';
+            if (winAppBtn || frdpBtn) {
+                specificActions = `<div class="mapping-specific-actions">${winAppBtn}${frdpBtn}</div>`;
+            }
+        } else if (pm.remotePort === 22 && linux) {
+            specificActions = `
+                <div class="mapping-specific-actions">
+                    <button class="btn btn-small btn-primary" ${!isRunning ? 'disabled' : ''} data-action="open-ssh">SSH in Terminal</button>
+                    <button class="btn btn-small" data-action="install-pubkey">Install pubkey</button>
+                </div>`;
         }
-        
-        updateConnectionStatus();
-        renderConnectionsList();
-        showToast('Tunnel stopped', 'success');
-    } catch (error) {
-        showToast('Failed to stop tunnel: ' + error.message, 'error');
-    } finally {
-        elements.stopTunnelBtn.textContent = 'Stop Tunnel';
-        updateButtons();
+
+        const defaultTag = pm.isDefault ? '<span class="mapping-default-tag">default</span>' : '';
+        const removeBtn = pm.isDefault ? '' : `<button class="btn btn-small mapping-remove-btn" data-action="remove-mapping" data-mapping-id="${pm.id}">Remove</button>`;
+        const logsBtn = hasLogs ? `<button class="btn btn-small mapping-logs-btn" data-action="show-logs" data-tunnel-id="${tunnelId}">Logs</button>` : '';
+        const startStopBtn = isActive
+            ? `<button class="btn btn-small btn-danger" data-action="stop-tunnel" data-tunnel-id="${tunnelId}">Stop</button>`
+            : `<button class="btn btn-small btn-primary" data-action="start-tunnel" data-mapping-id="${pm.id}">Start</button>`;
+
+        return `
+            <div class="mapping-card ${statusClass}" data-mapping-id="${pm.id}">
+                <div class="mapping-card-top">
+                    <div class="mapping-card-info">
+                        <span class="mapping-label">${escapeHtml(pm.label)}${defaultTag}</span>
+                        <span class="mapping-addr">
+                            ${escapeHtml(addr)} → ${pm.remotePort}
+                            <button class="btn-copy-addr" data-action="copy-addr" data-addr="${escapeHtml(addr)}" title="Copy address">⎘</button>
+                        </span>
+                    </div>
+                    <div class="mapping-card-controls">
+                        <span class="mapping-status-badge ${statusClass}">${statusLabel}</span>
+                        ${logsBtn}
+                        ${startStopBtn}
+                        ${removeBtn}
+                    </div>
+                </div>
+                ${specificActions}
+            </div>`;
+    }).join('');
+
+    const addRow = `<button class="btn btn-small mapping-add-btn" data-action="add-mapping">+ Add tunnel</button>`;
+
+    container.innerHTML = headerHtml + '<div class="mappings-list">' + mappingCards + '</div>' + addRow;
+}
+
+function handleMappingsSectionClick(e) {
+    const btn = e.target.closest('[data-action]');
+    if (!btn || btn.disabled) return;
+
+    const action = btn.dataset.action;
+    const conn = state.selectedConnection;
+
+    switch (action) {
+        case 'start-all':
+            startAllTunnelsForConnection();
+            break;
+        case 'stop-all-conn':
+            stopAllTunnels();
+            break;
+        case 'start-tunnel': {
+            const mappingId = btn.dataset.mappingId;
+            if (conn && mappingId) startTunnelForMapping(conn.id, mappingId, btn);
+            break;
+        }
+        case 'stop-tunnel': {
+            const tunnelId = btn.dataset.tunnelId;
+            if (tunnelId) stopTunnelById(tunnelId, btn);
+            break;
+        }
+        case 'open-windows-app':
+            openWindowsApp();
+            break;
+        case 'connect-freerdp':
+            connectWithFreeRDP();
+            break;
+        case 'open-ssh':
+            launchSSHSession();
+            break;
+        case 'install-pubkey':
+            showInstallSSHPubkeyModal();
+            break;
+        case 'show-logs': {
+            const tunnelId = btn.dataset.tunnelId;
+            if (tunnelId) showTunnelLogsModal(tunnelId);
+            break;
+        }
+        case 'remove-mapping': {
+            const mappingId = btn.dataset.mappingId;
+            if (conn && mappingId) removeMappingClicked(conn.id, mappingId);
+            break;
+        }
+        case 'add-mapping':
+            if (conn) showAddMappingForm(conn.id);
+            break;
+        case 'copy-addr': {
+            const addr = btn.dataset.addr;
+            if (addr) {
+                navigator.clipboard.writeText(addr).then(() => showToast('Copied!', 'success'));
+            }
+            break;
+        }
+    }
+}
+
+function showTunnelLogsModal(tunnelId) {
+    const tunnel = state.tunnels.find(t => t.id === tunnelId);
+    const modal = document.getElementById('tunnel-logs-modal');
+    const container = document.getElementById('tunnel-logs-modal-container');
+    const title = document.getElementById('tunnel-logs-modal-title');
+    const copyBtn = document.getElementById('tunnel-logs-copy-btn');
+    if (!modal || !container) return;
+
+    if (title) title.textContent = tunnel?.label ? `Logs — ${tunnel.label}` : 'Tunnel logs';
+
+    const logs = tunnel?.logs || [];
+    container.innerHTML = logs.length
+        ? logs.map(l => `<div class="log-entry">${escapeHtml(l)}</div>`).join('')
+        : '<div class="log-placeholder" style="padding:12px">No logs yet…</div>';
+    container.scrollTop = container.scrollHeight;
+
+    if (copyBtn) {
+        copyBtn.onclick = () => {
+            navigator.clipboard.writeText(logs.join('\n')).then(() => showToast('Logs copied', 'success'));
+        };
+    }
+
+    modal.classList.remove('hidden');
+}
+
+function hideTunnelLogsModal() {
+    document.getElementById('tunnel-logs-modal')?.classList.add('hidden');
+}
+
+async function removeMappingClicked(connectionId, mappingId) {
+    const confirmed = await showConfirm('Remove tunnel', 'Remove this port mapping? This cannot be undone.');
+    if (!confirmed) return;
+    try {
+        await window.go.ui.App.RemovePortMapping(connectionId, mappingId);
+        await loadConnections();
+        const updated = state.connections.find(c => c.id === connectionId);
+        if (updated) {
+            state.selectedConnection = updated;
+            renderMappingsSection(updated);
+        }
+        showToast('Tunnel removed', 'success');
+    } catch (e) {
+        showToast(e?.message || String(e), 'error');
+    }
+}
+
+function copyMappingAddress(addr) {
+    navigator.clipboard.writeText(addr).then(() => {
+        showToast(`Copied: ${addr}`, 'success');
+    }).catch(() => showToast('Failed to copy', 'error'));
+}
+
+let addMappingTargetConnId = null;
+
+function showAddMappingForm(connectionId) {
+    addMappingTargetConnId = connectionId;
+    const modal = document.getElementById('add-mapping-modal');
+    if (modal) {
+        document.getElementById('add-mapping-label').value = '';
+        document.getElementById('add-mapping-port').value = '';
+        modal.classList.remove('hidden');
+    }
+}
+
+function hideAddMappingForm() {
+    const modal = document.getElementById('add-mapping-modal');
+    if (modal) modal.classList.add('hidden');
+    addMappingTargetConnId = null;
+}
+
+async function saveAddMapping() {
+    const label = document.getElementById('add-mapping-label')?.value?.trim() || '';
+    const port = parseInt(document.getElementById('add-mapping-port')?.value || '0', 10);
+    if (!port || port < 1 || port > 65535) {
+        showToast('Enter a valid port (1–65535)', 'error');
+        return;
+    }
+    const connId = addMappingTargetConnId;
+    if (!connId) return;
+    hideAddMappingForm();
+    try {
+        await window.go.ui.App.AddPortMapping(connId, label, port);
+        await loadConnections();
+        const updated = state.connections.find(c => c.id === connId);
+        if (updated) {
+            state.selectedConnection = updated;
+            renderMappingsSection(updated);
+        }
+        showToast('Tunnel added', 'success');
+    } catch (e) {
+        showToast(e?.message || String(e), 'error');
     }
 }
 
@@ -1137,9 +1502,9 @@ async function stopAllTunnels() {
 
 function copyAddress() {
     if (!state.selectedConnection) return;
-    
-    // Always use the connection's fixed port
-    const address = `localhost:${state.selectedConnection.localPort}`;
+    const firstMapping = state.selectedConnection.portMappings?.[0];
+    const address = firstMapping ? `localhost:${firstMapping.localPort}` : '';
+    if (!address) return;
     navigator.clipboard.writeText(address).then(() => {
         showToast(`Copied: ${address}`, 'success');
     }).catch(() => {
@@ -1148,11 +1513,12 @@ function copyAddress() {
 }
 
 async function launchSSHSession() {
-    if (!state.selectedConnection || !isLinuxConnection(state.selectedConnection) || state.isStartingTunnel) {
-        return;
-    }
+    if (!state.selectedConnection || !isLinuxConnection(state.selectedConnection)) return;
 
-    const activeTunnel = getActiveConnectionTunnel(state.selectedConnection);
+    const sshMapping = state.selectedConnection.portMappings?.find(m => m.remotePort === 22);
+    if (!sshMapping) { showToast('No SSH tunnel configured', 'error'); return; }
+
+    const activeTunnel = getTunnelForMapping(state.selectedConnection, sshMapping.id);
 
     if (activeTunnel && activeTunnel.status === 'running') {
         try {
@@ -1164,34 +1530,25 @@ async function launchSSHSession() {
         return;
     }
 
-    state.isStartingTunnel = true;
-    elements.openSshBtn.disabled = true;
-    elements.openSshBtn.textContent = 'Connecting…';
-
     try {
-        const tunnel = await window.go.ui.App.StartTunnelForConnection(state.selectedConnection.id);
+        const tunnel = await window.go.ui.App.StartTunnelForMapping(state.selectedConnection.id, sshMapping.id);
         state.tunnels.unshift(tunnel);
         state.selectedTunnel = tunnel;
         updateConnectionStatus();
+        renderMappingsSection(state.selectedConnection);
         renderConnectionsList();
         showToast(`Tunnel started on port ${tunnel.localPort}`, 'success');
-
         setTimeout(async () => {
             try {
                 await window.go.ui.App.LaunchSSHInTerminal(state.selectedConnection.id);
                 showToast('Opening Terminal…', 'info');
             } catch (e) {
                 showToast(e?.message || String(e), 'error');
-                await stopTunnel();
+                await stopTunnelById(tunnel.id);
             }
         }, 500);
     } catch (error) {
-        const errorMsg = error?.message || String(error) || 'Unknown error';
-        showToast('Failed to start tunnel: ' + errorMsg, 'error');
-    } finally {
-        state.isStartingTunnel = false;
-        elements.openSshBtn.textContent = 'SSH in Terminal';
-        updateButtons();
+        showToast('Failed to start tunnel: ' + (error?.message || String(error)), 'error');
     }
 }
 
@@ -1450,8 +1807,8 @@ function createWindowsAppBookmark() {
 function showBookmarkModal() {
     if (!state.selectedConnection) return;
     
-    // Set the address
-    elements.bookmarkAddress.textContent = `localhost:${state.selectedConnection.localPort}`;
+    const rdpMapping = state.selectedConnection.portMappings?.find(m => m.remotePort === 3389) || state.selectedConnection.portMappings?.[0];
+    elements.bookmarkAddress.textContent = `localhost:${rdpMapping?.localPort ?? ''}`;
     
     // Reset form
     elements.bookmarkWithPassword.checked = false;
@@ -1470,7 +1827,8 @@ async function executeBookmarkCreation() {
     if (!state.selectedConnection) return;
     
     const withPassword = elements.bookmarkWithPassword.checked;
-    const port = state.selectedConnection.localPort;
+    const rdpPm = state.selectedConnection.portMappings?.find(m => m.remotePort === 3389) || state.selectedConnection.portMappings?.[0];
+    const port = rdpPm?.localPort ?? 0;
     
     hideBookmarkModal();
     
@@ -1776,87 +2134,24 @@ function showView(view) {
 }
 
 function updateButtons() {
-    // Global tunnel buttons
     const hasActiveTunnels = state.tunnels.some(t => t.status === 'running' || t.status === 'starting');
     elements.stopAllBtn.disabled = !hasActiveTunnels;
-    
-    // Details view buttons (Windows vs Linux — only show relevant actions)
+
     if (state.selectedConnection) {
-        const conn = state.selectedConnection;
-        const linux = isLinuxConnection(conn);
-        const activeTunnel = getActiveConnectionTunnel(conn);
-        const hasActive = activeTunnel != null;
-        const isRunning = activeTunnel && activeTunnel.status === 'running';
-
-        elements.startTunnelBtn.disabled = state.isStartingTunnel || hasActive;
-
-        const isWindowsConn = !linux;
-        const hasWindowsRemoteUi = state.freeRDPInstalled || state.windowsAppInstalled;
-        const showWindowsActions = isWindowsConn && hasWindowsRemoteUi;
-        if (elements.detailActionsWindows) {
-            elements.detailActionsWindows.classList.toggle('hidden', !showWindowsActions);
-        }
-        if (elements.connectFreeRDPBtn) {
-            elements.connectFreeRDPBtn.classList.toggle('hidden', !state.freeRDPInstalled);
-        }
-        const showFreeRdp = isWindowsConn && state.freeRDPInstalled;
-        elements.connectFreeRDPBtn.disabled =
-            !showFreeRdp || state.isStartingTunnel || (hasActive && !isRunning);
-
-        if (elements.openWindowsAppBtn) {
-            elements.openWindowsAppBtn.classList.toggle('hidden', !state.windowsAppInstalled);
-            elements.openWindowsAppBtn.disabled = !state.windowsAppInstalled;
-            elements.openWindowsAppBtn.title = state.windowsAppInstalled
-                ? 'Open Windows App'
-                : 'Windows App not installed';
-        }
-
-        if (elements.detailActionsLinux) {
-            elements.detailActionsLinux.classList.toggle('hidden', !linux);
-        }
-        if (elements.openSshBtn) {
-            elements.openSshBtn.disabled =
-                !linux || state.isStartingTunnel || (hasActive && !isRunning);
-        }
-
-        elements.stopTunnelBtn.disabled = !hasActive;
-        elements.copyAddressBtn.disabled = false;
-
-        if (elements.overflowMenuWindows) {
-            elements.overflowMenuWindows.classList.toggle('hidden', linux);
-        }
-        if (elements.overflowMenuLinux) {
-            elements.overflowMenuLinux.classList.toggle('hidden', !linux);
-        }
+        const linux = isLinuxConnection(state.selectedConnection);
+        if (elements.overflowMenuWindows) elements.overflowMenuWindows.classList.toggle('hidden', linux);
+        if (elements.overflowMenuLinux) elements.overflowMenuLinux.classList.toggle('hidden', !linux);
         if (elements.menuCreateBookmark) {
             elements.menuCreateBookmark.disabled = !state.windowsAppInstalled;
             elements.menuCreateBookmark.classList.toggle('hidden', !state.windowsAppInstalled);
         }
-        if (elements.menuGeneratePassword) {
-            elements.menuGeneratePassword.classList.remove('hidden');
-        }
-        if (elements.menuSetSSHUser) {
-            elements.menuSetSSHUser.classList.remove('hidden');
-        }
     } else {
-        if (elements.detailActionsWindows) {
-            elements.detailActionsWindows.classList.add('hidden');
-        }
-        if (elements.detailActionsLinux) {
-            elements.detailActionsLinux.classList.add('hidden');
-        }
-        if (elements.overflowMenuWindows) {
-            elements.overflowMenuWindows.classList.remove('hidden');
-        }
-        if (elements.overflowMenuLinux) {
-            elements.overflowMenuLinux.classList.add('hidden');
-        }
+        if (elements.overflowMenuWindows) elements.overflowMenuWindows.classList.remove('hidden');
+        if (elements.overflowMenuLinux) elements.overflowMenuLinux.classList.add('hidden');
     }
 
-    // New connection form
     const vm = state.newConnection.vm;
-    const canSave = !!(state.newConnection.project && vm);
-    elements.saveConnectionBtn.disabled = !canSave;
+    elements.saveConnectionBtn.disabled = !(state.newConnection.project && vm);
     elements.saveConnectionBtn.title = '';
 }
 
@@ -1887,9 +2182,10 @@ function startStatusPolling() {
         try {
             const tunnels = await window.go.ui.App.GetTunnels();
             state.tunnels = tunnels || [];
-            
+
             if (state.selectedConnection) {
                 updateConnectionStatus();
+                renderMappingsSection(state.selectedConnection);
             }
             renderConnectionsList();
             updateButtons();
@@ -1939,13 +2235,48 @@ function setupEventListeners() {
     if (elements.menuGenerateSSHKey) {
         elements.menuGenerateSSHKey.addEventListener('click', showGenerateSSHKeyModal);
     }
-    elements.menuDeleteConnection.addEventListener('click', deleteConnection);
-    elements.startTunnelBtn.addEventListener('click', startTunnel);
-    elements.connectFreeRDPBtn.addEventListener('click', connectWithFreeRDP);
-    if (elements.openSshBtn) {
-        elements.openSshBtn.addEventListener('click', launchSSHSession);
+    if (elements.menuManageTags) {
+        elements.menuManageTags.addEventListener('click', () => {
+            hideOverflowMenu();
+            if (state.selectedConnection) showTagsModal(state.selectedConnection);
+        });
     }
+    elements.menuDeleteConnection.addEventListener('click', deleteConnection);
     elements.stopTunnelBtn.addEventListener('click', stopTunnel);
+
+    // Delegated handler for dynamically rendered tunnel cards
+    if (elements.mappingsSection) {
+        elements.mappingsSection.addEventListener('click', handleMappingsSectionClick);
+    }
+
+    // Tags modal
+    document.getElementById('tags-modal-close')?.addEventListener('click', hideTagsModal);
+    document.getElementById('tags-done-btn')?.addEventListener('click', hideTagsModal);
+    document.getElementById('tags-modal-backdrop')?.addEventListener('click', hideTagsModal);
+    document.getElementById('tags-add-btn')?.addEventListener('click', () => {
+        const input = document.getElementById('tags-input');
+        const val = input?.value?.trim();
+        if (val) { addTagToConn(val); input.value = ''; }
+    });
+    document.getElementById('tags-input')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            const input = e.target;
+            const val = input.value.trim();
+            if (val) { addTagToConn(val); input.value = ''; }
+        }
+    });
+
+    // Tunnel logs modal
+    const tunnelLogsClose = () => hideTunnelLogsModal();
+    document.getElementById('tunnel-logs-modal-close')?.addEventListener('click', tunnelLogsClose);
+    document.getElementById('tunnel-logs-close-btn')?.addEventListener('click', tunnelLogsClose);
+    document.getElementById('tunnel-logs-modal-backdrop')?.addEventListener('click', tunnelLogsClose);
+
+    // Add mapping modal
+    document.getElementById('add-mapping-modal-close')?.addEventListener('click', hideAddMappingForm);
+    document.getElementById('add-mapping-cancel-btn')?.addEventListener('click', hideAddMappingForm);
+    document.getElementById('add-mapping-modal-backdrop')?.addEventListener('click', hideAddMappingForm);
+    document.getElementById('add-mapping-save-btn')?.addEventListener('click', saveAddMapping);
     elements.copyAddressBtn.addEventListener('click', copyAddress);
     elements.copyLogsBtn.addEventListener('click', copyLogs);
     elements.clearLogsBtn.addEventListener('click', () => {

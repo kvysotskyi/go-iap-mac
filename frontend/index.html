@@ -73,7 +73,7 @@
                 <!-- Left Panel: Saved Connections -->
                 <section class="panel connections-panel">
                     <div class="panel-header">
-                        <h2>Saved Connections</h2>
+                        <h2>VMs</h2>
                         <button id="new-connection-btn" class="btn btn-primary btn-small">+ New</button>
                     </div>
                     <div class="panel-content panel-content-connections">
@@ -87,6 +87,7 @@
                                 spellcheck="false"
                             >
                         </div>
+                        <div id="tag-filter-bar" class="tag-filter-bar" style="display:none"></div>
                         <div id="connections-list" class="connections-list">
                             <div class="connections-empty">No saved connections yet</div>
                         </div>
@@ -131,6 +132,10 @@
                                         </button>
                                     </div>
                                     <div class="menu-divider"></div>
+                                    <button id="menu-manage-tags" class="menu-item">
+                                        <span class="menu-icon">🏷️</span> Manage tags…
+                                    </button>
+                                    <div class="menu-divider"></div>
                                     <button id="menu-delete-connection" class="menu-item menu-item-danger">
                                         <span class="menu-icon">🗑️</span> Delete Connection
                                     </button>
@@ -167,50 +172,32 @@
                                     <span class="info-label">SSH key file:</span>
                                     <span id="detail-ssh-identity" class="info-value address-value" title="">—</span>
                                 </div>
-                                <div class="info-row" id="detail-bookmark-row">
+                                <div class="info-row" id="detail-bookmark-row" style="display:none">
                                     <span class="info-label">Bookmark:</span>
                                     <span id="detail-bookmark" class="info-value bookmark-status">-</span>
                                 </div>
                             </div>
                             
-                            <!-- Primary Actions -->
-                            <div class="primary-actions" id="connection-primary-actions">
-                                <button id="start-tunnel-btn" class="btn btn-primary" disabled>
-                                    Start Tunnel
-                                </button>
-                                <div id="detail-actions-windows" class="detail-platform-actions">
-                                    <button id="connect-freerdp-btn" class="btn btn-primary" disabled>
-                                        Connect (FreeRDP)
-                                    </button>
-                                    <button id="open-windows-app-btn" type="button" class="btn btn-secondary" disabled title="Open Windows App">
-                                        <span class="btn-icon-text">⊞</span> Open Windows App
-                                    </button>
-                                </div>
-                                <div id="detail-actions-linux" class="detail-platform-actions hidden">
-                                    <button id="open-ssh-btn" class="btn btn-primary" disabled>
-                                        SSH in Terminal
-                                    </button>
-                                </div>
-                                <button id="stop-tunnel-btn" class="btn btn-danger" disabled>
-                                    Stop Tunnel
-                                </button>
-                                <button id="copy-address-btn" class="btn btn-secondary" disabled>
-                                    Copy Address
-                                </button>
+                            <!-- Tunnels / Port Mappings -->
+                            <div id="mappings-section" class="mappings-section"></div>
+
+                            <!-- Legacy buttons kept for JS event-listener compatibility — not visible -->
+                            <div style="display:none">
+                                <button id="start-tunnel-btn" disabled></button>
+                                <button id="connect-freerdp-btn" disabled></button>
+                                <button id="open-windows-app-btn" disabled></button>
+                                <button id="open-ssh-btn" disabled></button>
+                                <button id="stop-tunnel-btn" disabled></button>
+                                <button id="copy-address-btn" disabled></button>
+                                <div id="detail-actions-windows"></div>
+                                <div id="detail-actions-linux"></div>
                             </div>
 
-                            <!-- Logs -->
-                            <div class="logs-section">
-                                <div class="logs-header">
-                                    <h3>Logs</h3>
-                                    <div class="logs-actions">
-                                        <button id="copy-logs-btn" class="btn btn-small">Copy</button>
-                                        <button id="clear-logs-btn" class="btn btn-small">Clear</button>
-                                    </div>
-                                </div>
-                                <div id="logs-container" class="logs-container">
-                                    <div class="log-placeholder">No logs yet...</div>
-                                </div>
+                            <!-- Hidden logs container kept for JS compat -->
+                            <div style="display:none">
+                                <div id="logs-container"></div>
+                                <button id="copy-logs-btn"></button>
+                                <button id="clear-logs-btn"></button>
                             </div>
                         </div>
                     </div>
@@ -496,6 +483,71 @@
         <div class="modal-content modal-small">
             <div class="loading-spinner"></div>
             <p id="loading-message">Generating password...</p>
+        </div>
+    </div>
+
+    <!-- Tunnel Logs Modal -->
+    <div id="tunnel-logs-modal" class="modal hidden">
+        <div class="modal-backdrop" id="tunnel-logs-modal-backdrop"></div>
+        <div class="modal-content modal-logs">
+            <div class="modal-header">
+                <h3 id="tunnel-logs-modal-title">Tunnel logs</h3>
+                <button class="modal-close" id="tunnel-logs-modal-close">✕</button>
+            </div>
+            <div class="modal-body" style="padding:0">
+                <div id="tunnel-logs-modal-container" class="logs-container" style="min-height:200px;max-height:420px;overflow-y:auto;border-radius:0"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="tunnel-logs-copy-btn">Copy</button>
+                <button class="btn btn-secondary" id="tunnel-logs-close-btn">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Tunnel Mapping Modal -->
+    <div id="add-mapping-modal" class="modal hidden">
+        <div class="modal-backdrop" id="add-mapping-modal-backdrop"></div>
+        <div class="modal-content modal-confirm">
+            <div class="modal-header">
+                <h3>Add tunnel</h3>
+                <button class="modal-close" id="add-mapping-modal-close">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label">Label</label>
+                    <input id="add-mapping-label" type="text" class="form-input" placeholder="e.g. Postgres" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Remote port</label>
+                    <input id="add-mapping-port" type="number" class="form-input" placeholder="e.g. 5432" min="1" max="65535" />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="add-mapping-cancel-btn">Cancel</button>
+                <button class="btn btn-primary" id="add-mapping-save-btn">Add</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tags Modal -->
+    <div id="tags-modal" class="modal hidden">
+        <div class="modal-backdrop" id="tags-modal-backdrop"></div>
+        <div class="modal-content modal-confirm">
+            <div class="modal-header">
+                <h3>Manage tags</h3>
+                <button class="modal-close" id="tags-modal-close">✕</button>
+            </div>
+            <div class="modal-body">
+                <div id="tags-current" class="tags-current"></div>
+                <div class="tags-add-row">
+                    <input id="tags-input" type="text" class="form-input" placeholder="Add tag…" autocomplete="off" spellcheck="false" />
+                    <button class="btn btn-primary btn-small" id="tags-add-btn">Add</button>
+                </div>
+                <div id="tags-suggestions" class="tags-suggestions"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="tags-done-btn">Done</button>
+            </div>
         </div>
     </div>
 

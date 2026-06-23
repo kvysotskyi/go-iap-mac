@@ -2,10 +2,12 @@ package ui
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/kvysotskyi/go-iap/internal/appconfig"
+	"github.com/kvysotskyi/go-iap/internal/iaptunnel"
 )
 
 func (a *App) GetLastConnection() *appconfig.LastConnection {
@@ -55,7 +57,7 @@ func (a *App) AddFavorite(displayName, projectID, projectName, instanceName, zon
 		platform = "windows"
 	}
 	username = strings.TrimSpace(username)
-	localPort, err := a.GetFreePort()
+	localPort, err := a.pickPortForMapping()
 	if err != nil {
 		return nil, fmt.Errorf("failed to allocate local port: %w", err)
 	}
@@ -73,31 +75,26 @@ func (a *App) AddFavorite(displayName, projectID, projectName, instanceName, zon
 		}
 	}
 
-	for _, f := range a.config.Favorites {
-		if f.LocalPort == localPort {
-			a.configMu.Unlock()
-			localPort, err = a.GetFreePort()
-			a.configMu.Lock()
-			if err != nil {
-				return nil, fmt.Errorf("failed to allocate local port: %w", err)
-			}
-		}
-	}
-
 	favoriteID := a.GenerateBookmarkID(projectID, instanceName, zone)
+	label := appconfig.DefaultMappingLabel(remotePort)
 
 	favorite := appconfig.Favorite{
-		ID:           favoriteID,
-		DisplayName:  displayName,
-		ProjectID:    projectID,
-		ProjectName:  projectName,
+		ID:          favoriteID,
+		DisplayName: displayName,
+		ProjectID:   projectID,
+		ProjectName: projectName,
 		InstanceName: instanceName,
-		Zone:         zone,
-		RemotePort:   remotePort,
-		LocalPort:    localPort,
-		CreatedAt:    time.Now().Format(time.RFC3339),
-		Platform:     platform,
-		Username:     username,
+		Zone:        zone,
+		PortMappings: []appconfig.PortMapping{{
+			ID:         "default",
+			Label:      label,
+			RemotePort: remotePort,
+			LocalPort:  localPort,
+			IsDefault:  true,
+		}},
+		CreatedAt: time.Now().Format(time.RFC3339),
+		Platform:  platform,
+		Username:  username,
 	}
 
 	a.config.Favorites = append(a.config.Favorites, favorite)
@@ -112,6 +109,116 @@ func (a *App) AddFavorite(displayName, projectID, projectName, instanceName, zon
 	}
 
 	return &favorite, nil
+}
+
+func (a *App) AddPortMapping(connectionID, label string, remotePort int) (*appconfig.PortMapping, error) {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		label = appconfig.DefaultMappingLabel(remotePort)
+	}
+	if remotePort <= 0 || remotePort > 65535 {
+		return nil, fmt.Errorf("invalid remote port: %d", remotePort)
+	}
+
+	localPort, err := a.pickPortForMapping()
+	if err != nil {
+		return nil, fmt.Errorf("failed to allocate local port: %w", err)
+	}
+
+	mappingID := fmt.Sprintf("mapping-%d", time.Now().UnixNano())
+	mapping := appconfig.PortMapping{
+		ID:         mappingID,
+		Label:      label,
+		RemotePort: remotePort,
+		LocalPort:  localPort,
+		IsDefault:  false,
+	}
+
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+
+	found := false
+	for i := range a.config.Favorites {
+		if a.config.Favorites[i].ID == connectionID {
+			a.config.Favorites[i].PortMappings = append(a.config.Favorites[i].PortMappings, mapping)
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("connection not found")
+	}
+
+	a.configMu.Unlock()
+	err = a.saveConfig()
+	a.configMu.Lock()
+
+	if err != nil {
+		// Roll back
+		for i := range a.config.Favorites {
+			if a.config.Favorites[i].ID == connectionID {
+				pms := a.config.Favorites[i].PortMappings
+				a.config.Favorites[i].PortMappings = pms[:len(pms)-1]
+				break
+			}
+		}
+		return nil, fmt.Errorf("failed to save: %w", err)
+	}
+
+	return &mapping, nil
+}
+
+func (a *App) RemovePortMapping(connectionID, mappingID string) error {
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+
+	for i := range a.config.Favorites {
+		if a.config.Favorites[i].ID != connectionID {
+			continue
+		}
+		pms := a.config.Favorites[i].PortMappings
+		for j, pm := range pms {
+			if pm.ID != mappingID {
+				continue
+			}
+			if pm.IsDefault {
+				return fmt.Errorf("cannot remove the default tunnel")
+			}
+			a.config.Favorites[i].PortMappings = append(pms[:j], pms[j+1:]...)
+			a.configMu.Unlock()
+			err := a.saveConfig()
+			a.configMu.Lock()
+			return err
+		}
+		return fmt.Errorf("port mapping not found")
+	}
+	return fmt.Errorf("connection not found")
+}
+
+// isMappingPortUsed returns true if localPort appears in any saved PortMapping
+// (used when allocating ports for new mappings, called under configMu).
+func isMappingPortUsed(c *appconfig.Config, port int) bool {
+	for _, f := range c.Favorites {
+		for _, pm := range f.PortMappings {
+			if pm.LocalPort == port {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// pickPortForMapping allocates a free local port not already used by any saved mapping.
+// Must NOT be called while holding configMu (GetFreePort needs tunnelsMu read lock only).
+func (a *App) pickPortForMapping() (int, error) {
+	return iaptunnel.PickEphemeralLocalPort(func(port int) bool {
+		if a.isPortInUse(port) {
+			return false
+		}
+		a.configMu.RLock()
+		defer a.configMu.RUnlock()
+		return !isMappingPortUsed(a.config, port)
+	})
 }
 
 func (a *App) RemoveFavorite(favoriteID string) error {
@@ -191,9 +298,6 @@ func (a *App) UpdateFavorite(favoriteID, displayName string, remotePort int) err
 		if a.config.Favorites[i].ID == favoriteID {
 			if displayName != "" {
 				a.config.Favorites[i].DisplayName = displayName
-			}
-			if remotePort > 0 {
-				a.config.Favorites[i].RemotePort = remotePort
 			}
 			found = true
 			break
@@ -293,6 +397,55 @@ func (a *App) UpdateConnectionBookmarkStatus(connectionID string, hasBookmark, h
 		if a.config.Favorites[i].ID == connectionID {
 			a.config.Favorites[i].HasBookmark = hasBookmark
 			a.config.Favorites[i].BookmarkHasCreds = hasCreds
+			return a.saveConfigLocked()
+		}
+	}
+	return fmt.Errorf("connection not found")
+}
+
+// GetTags returns all unique tags used across saved connections, sorted.
+func (a *App) GetTags() []string {
+	a.configMu.RLock()
+	defer a.configMu.RUnlock()
+
+	seen := make(map[string]struct{})
+	for _, f := range a.config.Favorites {
+		for _, t := range f.Tags {
+			if t = strings.TrimSpace(t); t != "" {
+				seen[t] = struct{}{}
+			}
+		}
+	}
+	tags := make([]string, 0, len(seen))
+	for t := range seen {
+		tags = append(tags, t)
+	}
+	sort.Strings(tags)
+	return tags
+}
+
+// SetConnectionTags replaces the tag list for a connection.
+func (a *App) SetConnectionTags(connectionID string, tags []string) error {
+	clean := make([]string, 0, len(tags))
+	seen := make(map[string]struct{})
+	for _, t := range tags {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		if _, dup := seen[t]; dup {
+			continue
+		}
+		seen[t] = struct{}{}
+		clean = append(clean, t)
+	}
+
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+
+	for i := range a.config.Favorites {
+		if a.config.Favorites[i].ID == connectionID {
+			a.config.Favorites[i].Tags = clean
 			return a.saveConfigLocked()
 		}
 	}
