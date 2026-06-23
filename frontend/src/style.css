@@ -513,7 +513,190 @@ html, body {
     display: none !important;
 }
 
-/* Connection Tunnels */
+/* Mappings section */
+.mappings-section {
+    margin-bottom: 16px;
+}
+
+.mappings-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.mappings-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+}
+
+.mappings-header-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.mappings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.mapping-card {
+    border: 1px solid var(--border-color);
+    border-left: 3px solid var(--border-color);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--bg-secondary);
+}
+
+.mapping-card.running {
+    border-left-color: var(--success-color, #22c55e);
+}
+
+.mapping-card.starting {
+    border-left-color: var(--warning-color, #f59e0b);
+}
+
+.mapping-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    gap: 8px;
+}
+
+.mapping-card-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.mapping-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.mapping-default-tag {
+    font-size: 10px;
+    font-weight: 400;
+    color: var(--text-secondary);
+    background: var(--bg-tertiary, rgba(0,0,0,0.06));
+    padding: 1px 5px;
+    border-radius: 10px;
+}
+
+.mapping-addr {
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-family: monospace;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.btn-copy-addr {
+    background: none;
+    border: none;
+    padding: 0 2px;
+    cursor: pointer;
+    font-size: 11px;
+    color: var(--text-secondary);
+    opacity: 0.5;
+    line-height: 1;
+    transition: opacity 0.15s;
+}
+
+.btn-copy-addr:hover {
+    opacity: 1;
+    color: var(--text-primary);
+}
+
+.mapping-card-controls {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.mapping-status-badge {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 10px;
+    background: var(--bg-tertiary, rgba(0,0,0,0.06));
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.mapping-status-badge.running {
+    background: rgba(34, 197, 94, 0.15);
+    color: #15803d;
+}
+
+.mapping-status-badge.starting {
+    background: rgba(245, 158, 11, 0.15);
+    color: #b45309;
+}
+
+.mapping-specific-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 10px 8px;
+    border-top: 1px solid var(--border-color);
+    background: var(--bg-primary);
+}
+
+.mapping-remove-btn {
+    opacity: 0.55;
+    color: var(--danger-color, #e55);
+    border-color: transparent;
+    background: transparent;
+}
+
+.mapping-remove-btn:hover {
+    opacity: 1;
+    border-color: currentColor;
+}
+
+.mapping-logs-btn {
+    opacity: 0.7;
+}
+
+.mapping-logs-btn:hover {
+    opacity: 1;
+}
+
+.mapping-add-btn {
+    width: auto;
+    align-self: flex-start;
+    border-style: dashed;
+    opacity: 0.65;
+    font-size: 12px;
+}
+
+.mapping-add-btn:hover {
+    opacity: 1;
+}
+
+.modal-logs .modal-content {
+    width: 580px;
+    max-width: 95vw;
+}
+
+.modal-logs .logs-container {
+    border-radius: 0;
+}
+
+/* Connection Tunnels (legacy) */
 .connection-tunnels {
     margin-bottom: 16px;
 }
@@ -1605,4 +1788,142 @@ html, body {
 .btn-footer-link:disabled {
     opacity: 0.45;
     cursor: not-allowed;
+}
+
+/* ==================== Tag Filter Bar ==================== */
+
+.tag-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 6px 12px 4px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.tag-filter-pill {
+    background: transparent;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 2px 10px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    white-space: nowrap;
+}
+
+.tag-filter-pill:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+}
+
+.tag-filter-pill.active {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: #fff;
+}
+
+/* ==================== Connection Tag Badges ==================== */
+
+.conn-tag-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    margin-top: 3px;
+}
+
+.conn-tag-badge {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    background: rgba(67, 97, 238, 0.18);
+    color: var(--accent-primary);
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+/* ==================== Tags Modal ==================== */
+
+.tags-current {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 32px;
+    margin-bottom: 10px;
+    align-items: center;
+}
+
+.tags-empty-hint {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-style: italic;
+}
+
+.tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(67, 97, 238, 0.18);
+    color: var(--accent-primary);
+    border-radius: 12px;
+    padding: 3px 8px 3px 10px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.tag-chip-remove {
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0;
+    opacity: 0.6;
+    transition: opacity 0.15s;
+}
+
+.tag-chip-remove:hover {
+    opacity: 1;
+}
+
+.tags-add-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.tags-add-row .form-input {
+    flex: 1;
+}
+
+.tags-suggestions {
+    margin-top: 10px;
+}
+
+.tags-suggestions-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 6px;
+}
+
+.tag-suggestion-pill {
+    display: inline-block;
+    background: transparent;
+    border: 1px dashed var(--border-color);
+    border-radius: 12px;
+    padding: 2px 10px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    margin: 2px;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.tag-suggestion-pill:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border-style: solid;
 }

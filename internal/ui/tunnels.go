@@ -44,6 +44,8 @@ func (a *App) StartTunnel(projectID, vmName, zone string, localPort int) (*Tunne
 	return a.StartTunnelWithRemotePort(projectID, vmName, zone, localPort, 3389)
 }
 
+// StartTunnelForConnection starts the default (first) port mapping for a connection.
+// Kept for MCP server backward compatibility.
 func (a *App) StartTunnelForConnection(connectionID string) (*TunnelInfo, error) {
 	a.configMu.RLock()
 	var conn *appconfig.Favorite
@@ -58,22 +60,119 @@ func (a *App) StartTunnelForConnection(connectionID string) (*TunnelInfo, error)
 	if conn == nil {
 		return nil, fmt.Errorf("connection not found")
 	}
-
-	if conn.LocalPort == 0 {
-		return nil, fmt.Errorf("connection has no assigned port")
+	if len(conn.PortMappings) == 0 {
+		return nil, fmt.Errorf("connection has no port mappings")
 	}
 
-	if a.isPortInUse(conn.LocalPort) {
-		return nil, fmt.Errorf("port %d is already in use by another tunnel", conn.LocalPort)
+	pm := conn.PortMappings[0]
+	return a.startTunnelForPortMapping(conn, &pm)
+}
+
+// StartTunnelForMapping starts the tunnel for a specific port mapping on a connection.
+func (a *App) StartTunnelForMapping(connectionID, mappingID string) (*TunnelInfo, error) {
+	a.configMu.RLock()
+	var conn *appconfig.Favorite
+	var pm *appconfig.PortMapping
+	for i := range a.config.Favorites {
+		if a.config.Favorites[i].ID != connectionID {
+			continue
+		}
+		conn = &a.config.Favorites[i]
+		for j := range conn.PortMappings {
+			if conn.PortMappings[j].ID == mappingID {
+				pm = &conn.PortMappings[j]
+				break
+			}
+		}
+		break
+	}
+	a.configMu.RUnlock()
+
+	if conn == nil {
+		return nil, fmt.Errorf("connection not found")
+	}
+	if pm == nil {
+		return nil, fmt.Errorf("port mapping not found")
+	}
+	return a.startTunnelForPortMapping(conn, pm)
+}
+
+// StartAllTunnelsForConnection starts all port mappings for a connection.
+func (a *App) StartAllTunnelsForConnection(connectionID string) ([]TunnelInfo, error) {
+	a.configMu.RLock()
+	var conn *appconfig.Favorite
+	for i := range a.config.Favorites {
+		if a.config.Favorites[i].ID == connectionID {
+			c := a.config.Favorites[i]
+			conn = &c
+			break
+		}
+	}
+	a.configMu.RUnlock()
+
+	if conn == nil {
+		return nil, fmt.Errorf("connection not found")
 	}
 
-	testListener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", conn.LocalPort))
+	var results []TunnelInfo
+	for i := range conn.PortMappings {
+		pm := conn.PortMappings[i]
+		t, err := a.startTunnelForPortMapping(conn, &pm)
+		if err != nil {
+			continue
+		}
+		results = append(results, *t)
+	}
+	return results, nil
+}
+
+func (a *App) startTunnelForPortMapping(conn *appconfig.Favorite, pm *appconfig.PortMapping) (*TunnelInfo, error) {
+	if pm.LocalPort == 0 {
+		return nil, fmt.Errorf("port mapping has no assigned local port")
+	}
+
+	if a.isPortInUse(pm.LocalPort) {
+		return nil, fmt.Errorf("port %d is already in use by another tunnel", pm.LocalPort)
+	}
+
+	testListener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", pm.LocalPort))
 	if err != nil {
-		return nil, fmt.Errorf("port %d is not available (may be used by another application)", conn.LocalPort)
+		return nil, fmt.Errorf("port %d is not available (may be used by another application)", pm.LocalPort)
 	}
 	testListener.Close()
 
-	return a.StartTunnelWithRemotePort(conn.ProjectID, conn.InstanceName, conn.Zone, conn.LocalPort, conn.RemotePort)
+	if a.tokenSource == nil {
+		return nil, fmt.Errorf("not authenticated")
+	}
+
+	tunnelID := fmt.Sprintf("%s-%s-%s-%d", conn.ProjectID, conn.InstanceName, conn.Zone, time.Now().UnixNano())
+
+	tunnel := &Tunnel{
+		ID:         tunnelID,
+		ProjectID:  conn.ProjectID,
+		VMName:     conn.InstanceName,
+		Zone:       conn.Zone,
+		LocalPort:  pm.LocalPort,
+		RemotePort: pm.RemotePort,
+		MappingID:  pm.ID,
+		Label:      pm.Label,
+		Status:     "starting",
+		StartedAt:  time.Now(),
+		Logs:       []string{},
+		Cancel:     nil,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	tunnel.Cancel = cancel
+
+	a.tunnelsMu.Lock()
+	a.tunnels[tunnelID] = tunnel
+	a.tunnelsMu.Unlock()
+
+	ts := &a.tokenSource
+	go iaptunnel.RunListener(ctx, tunnel, ts)
+
+	return tunnel.ToInfo(), nil
 }
 
 func (a *App) StartTunnelWithRemotePort(projectID, vmName, zone string, localPort, remotePort int) (*TunnelInfo, error) {
@@ -260,12 +359,12 @@ func (a *App) StopTunnelAndDeleteBookmark(tunnelID string) error {
 	return nil
 }
 
-func (a *App) getRunningTunnelPort(projectID, vmName, zone string) int {
+func (a *App) getRunningTunnelPortFor(projectID, vmName, zone string, remotePort int) int {
 	a.tunnelsMu.RLock()
 	defer a.tunnelsMu.RUnlock()
 
 	for _, t := range a.tunnels {
-		if t.ProjectID == projectID && t.VMName == vmName && t.Zone == zone && t.Status == "running" {
+		if t.ProjectID == projectID && t.VMName == vmName && t.Zone == zone && t.RemotePort == remotePort && t.Status == "running" {
 			return t.LocalPort
 		}
 	}
